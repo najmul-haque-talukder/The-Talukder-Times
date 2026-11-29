@@ -1,0 +1,198 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import DOMPurify from 'dompurify'
+import { api, useQ, slugify, up, toast, dt, Fi, renderRichText } from './lib'
+const VIS: any = [['public', 'সর্বজনীন'], ['private', 'ব্যক্তিগত']], ST: any = [['draft', 'খসড়া'], ['published', 'প্রকাশিত']]
+const REL = ['বন্ধু', 'সহপাঠী', 'সহকর্মী', 'শিক্ষক', 'পরিচিত', 'আত্মীয়', 'অন্যান্য'].map(x => [x, x])
+const C: any = {
+  journal_entries: {
+    l: 'দিনলিপি', title: 'title', link: 'journal_people', k: 'journal_entry_id', blank: { visibility: 'public', status: 'published' }, f: [
+      { k: 'title', l: 'শিরোনাম', t: 'text' }, { k: 'byline', l: 'প্রতিবেদক / লেখকের নাম (ঐচ্ছিক)', t: 'text' }, { k: 'excerpt', l: 'বাম কলামের লাল উদ্ধৃতি / সারাংশ', t: 'area' }, { k: 'content', l: 'মূল লেখা (পত্রিকার কলাম আকারে সাজানো হবে)', t: 'html' }, { k: 'cover_image', l: 'প্রচ্ছদ ছবি (PNG বা ছবি)', t: 'img', accept: 'image/png,image/*' },
+      { k: 'photo_credit', l: 'ছবির সৌজন্য / ক্যাপশন (ঐচ্ছিক)', t: 'text' }, { k: 'category_id', l: 'বিভাগ', t: 'sel' }, { k: 'published_at', l: 'প্রকাশের তারিখ', t: 'date' }, { k: 'visibility', l: 'দৃশ্যমানতা', t: 'sel', o: VIS }, { k: 'status', l: 'অবস্থা', t: 'sel', o: ST }]
+  },
+  people: {
+    l: 'মানুষ', title: 'name', gal: 'person_gallery', k: 'person_id', blank: { visibility: 'public' }, f: [
+      { k: 'name', l: 'নাম', t: 'text' }, { k: 'headline', l: 'ফিচার শিরোনাম (যেমন: \'হ্যালো, আমি নাফিসা\')', t: 'text' }, { k: 'nickname', l: 'ডাকনাম', t: 'text' }, { k: 'relationship', l: 'সম্পর্ক (ব্যাজে দেখাবে)', t: 'sel', o: REL }, { k: 'byline', l: 'প্রতিবেদক / লেখকের নাম (ঐচ্ছিক)', t: 'text' }, { k: 'introduction', l: 'বাম কলামের লাল উদ্ধৃতি / সংক্ষিপ্ত পরিচিতি', t: 'area' },
+      { k: 'biography', l: 'মূল গল্প (মাঝের ও খালি জায়গায় পত্রিকার কলাম আকারে সাজানো হবে)', t: 'html' }, { k: 'profile_image', l: 'প্রোফাইল ছবি (ব্যাকগ্রাউন্ড-মুক্ত PNG আপলোড করুন)', t: 'img', accept: 'image/png,image/*' }, { k: 'photo_credit', l: 'ছবির সৌজন্য / ক্যাপশন (ঐচ্ছিক)', t: 'text' }, { k: 'first_met_date', l: 'প্রথম দেখার তারিখ', t: 'date' }, { k: 'visibility', l: 'দৃশ্যমানতা', t: 'sel', o: VIS }]
+  },
+  memories: {
+    l: 'স্মৃতি', title: 'title', link: 'memory_people', gal: 'memory_gallery', k: 'memory_id', blank: { visibility: 'public' }, f: [
+      { k: 'title', l: 'শিরোনাম', t: 'text' }, { k: 'byline', l: 'প্রতিবেদক / লেখকের নাম (ঐচ্ছিক)', t: 'text' }, { k: 'excerpt', l: 'বাম কলামের লাল উদ্ধৃতি / সারাংশ (ঐচ্ছিক)', t: 'area' }, { k: 'description', l: 'বিবরণ (পত্রিকার কলাম আকারে সাজানো হবে)', t: 'html' }, { k: 'photo_credit', l: 'ছবির সৌজন্য / ক্যাপশন (ঐচ্ছিক)', t: 'text' }, { k: 'event_date', l: 'তারিখ', t: 'date' }, { k: 'visibility', l: 'দৃশ্যমানতা', t: 'sel', o: VIS }]
+  }
+}
+
+export function Login() {
+  const go = useNavigate(); const [err, setErr] = useState(''); const [b, setB] = useState(false); const [sh, setSh] = useState(false)
+  const sub = async (e: any) => {
+    e.preventDefault(); setB(true); setErr(''); const d = new FormData(e.target)
+    try { const r = await api('/auth/login', { method: 'POST', body: { email: String(d.get('email')), password: String(d.get('password')) } }); localStorage.setItem('tk', r.token); setB(false); go('/admin') } catch { setB(false); setErr('ইমেইল বা পাসওয়ার্ড সঠিক নয়।') }
+  }
+  return <div className="min-h-screen grid place-items-center px-4"><form onSubmit={sub} className="w-full max-w-sm border-t-4 border-red border-x border-b border-line p-6 space-y-4">
+    <Link to="/" className="block text-center text-3xl font-bold text-red">দ্য তালুকদার টাইমস</Link><h1 className="text-center text-xl flex items-center justify-center gap-2"><Fi n="lock" c="text-red" />প্রশাসক প্রবেশ</h1>
+    <label className="block">ইমেইল<input name="email" type="email" required className="inp" autoComplete="email" /></label>
+    <label className="block">পাসওয়ার্ড<div className="relative"><input name="password" type={sh ? 'text' : 'password'} required className="inp pr-10" autoComplete="current-password" /><button type="button" aria-label={sh ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'} onClick={() => setSh(!sh)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-mute hover:text-ink"><Fi n={sh ? 'eye-crossed' : 'eye'} /></button></div></label>
+    {err && <p role="alert" className="text-red">{err}</p>}<button className="btn w-full inline-flex items-center justify-center gap-1.5" disabled={b}><Fi n="arrow-right-to-bracket" />{b ? 'অপেক্ষা করুন…' : 'প্রবেশ করুন'}</button></form></div>
+}
+
+export function Admin() {
+  const go = useNavigate(); const [st, setSt] = useState('load'); const [tab, setTab] = useState('home')
+  useEffect(() => {
+    (async () => {
+      const me = localStorage.getItem('tk') ? await api('/auth/me').catch(() => null) : null; if (!me) return go('/admin/login')
+      setSt(me.role === 'admin' ? 'ok' : 'no')
+    })()
+  }, [])
+  if (st === 'load') return <p className="p-10">লোড হচ্ছে…</p>
+  const out = async () => { localStorage.removeItem('tk'); go('/admin/login') }
+  if (st === 'no') return <div className="p-10 text-center"><p className="mb-3">আপনার এই প্যানেলে প্রবেশের অনুমতি নেই।</p><button className="btn" onClick={out}>বের হোন</button></div>
+  const tabs = [['home', 'সারসংক্ষেপ', 'apps'], ['journal_entries', 'দিনলিপি', 'book-open-cover'], ['people', 'মানুষ', 'users'], ['memories', 'স্মৃতি', 'picture'], ['cats', 'বিভাগ', 'folder'], ['about', 'আমার সম্পর্কে', 'info'], ['ad', 'বিজ্ঞাপন', 'megaphone']]
+  return <div className="max-w-6xl mx-auto px-4 py-4"><div className="flex flex-wrap justify-between items-center gap-3 border-b-2 border-ink pb-3 mb-4"><h1 className="text-2xl sm:text-3xl font-bold text-red">প্রশাসনিক প্যানেল</h1>
+    <span className="flex flex-wrap gap-2 sm:gap-3"><Link className="btn2 text-sm inline-flex items-center gap-1.5" to="/"><Fi n="globe" />সাইট দেখুন</Link><button className="btn2 text-sm inline-flex items-center gap-1.5" onClick={out}><Fi n="sign-out-alt" />বের হোন</button></span></div>
+    <div className="flex gap-1.5 sm:gap-2 flex-wrap mb-6">{tabs.map(([k, l, ic]) => <button key={k} onClick={() => setTab(k)} className={'px-2.5 sm:px-3 py-1.5 sm:py-1 text-sm sm:text-base border inline-flex items-center gap-1.5 ' + (tab === k ? 'bg-red text-white border-red' : 'border-line')}><Fi n={ic} />{l}</button>)}</div>
+    {tab === 'home' ? <Stats go={setTab} /> : tab === 'cats' ? <Cats /> : tab === 'about' ? <AboutEditor /> : tab === 'ad' ? <AdEditor /> : <Manager key={tab} t={tab} />}</div>
+}
+
+function Stats({ go }: any) {
+  const [c, setC] = useState<number[]>([]); const rec = useQ(() => api('/admin/recent'), [])
+  useEffect(() => { api('/admin/stats').then(setC).catch(() => { }) }, [])
+  const L = [['মোট দিনলিপি', c[0]], ['মোট মানুষ', c[1]], ['মোট স্মৃতি', c[2]], ['মোট ছবি', (c[3] || 0) + (c[4] || 0)], ['প্রকাশিত লেখা', c[5]], ['ব্যক্তিগত লেখা', c[6]]]
+  return <div><div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">{L.map(([l, v]: any) => <div key={l} className="border border-line p-3 sm:p-4"><p className="text-2xl sm:text-4xl font-bold text-red">{(v ?? 0).toLocaleString('bn-BD')}</p><p className="text-sm sm:text-base text-mute">{l}</p></div>)}</div>
+    <h2 className="text-xl font-bold mt-8 mb-2 border-b border-line">দ্রুত কাজ</h2><div className="flex gap-3 flex-wrap"><button className="btn inline-flex items-center gap-1.5" onClick={() => go('journal_entries')}><Fi n="plus" />নতুন লেখা</button><button className="btn inline-flex items-center gap-1.5" onClick={() => go('people')}><Fi n="plus" />নতুন মানুষ</button><button className="btn inline-flex items-center gap-1.5" onClick={() => go('memories')}><Fi n="plus" />নতুন স্মৃতি</button></div>
+    <h2 className="text-xl font-bold mt-8 mb-2 border-b border-line">সাম্প্রতিক কার্যকলাপ</h2>{rec?.map((r: any) => <p key={r.id}>{r.title} <span className="text-mute text-sm">— {dt(r.updated_at)}</span></p>)}</div>
+}
+
+function Cats() {
+  const [n, setN] = useState(''); const [k, setK] = useState(0); const cats = useQ(() => api('/categories'), [k])
+  const add = async () => { if (!n.trim()) return; try { await api('/admin/categories', { method: 'POST', body: { name: n.trim(), slug: slugify(n), type: 'journal' } }) } catch (e: any) { return toast('ত্রুটি: ' + e.message) }; setN(''); setK(k + 1); toast('বিভাগ যোগ হয়েছে') }
+  const ren = async (c: any) => { const v = prompt('নতুন নাম', c.name); if (v?.trim()) { try { await api('/admin/categories/' + c.id, { method: 'PUT', body: { name: v.trim() } }); setK(k + 1); toast('হালনাগাদ হয়েছে') } catch (e: any) { toast('ত্রুটি: ' + e.message) } } }
+  const del = async (c: any) => { if (confirm(`“${c.name}” বিভাগটি মুছে ফেলবেন?`)) { try { await api('/admin/categories/' + c.id, { method: 'DELETE' }); setK(k + 1); toast('বিভাগ মুছে ফেলা হয়েছে') } catch (e: any) { toast('ত্রুটি: ' + e.message) } } }
+  return <div className="max-w-lg"><div className="flex gap-2 mb-4"><input className="inp min-w-0 flex-1" aria-label="নতুন বিভাগ" placeholder="নতুন বিভাগের নাম" value={n} onChange={e => setN(e.target.value)} /><button className="btn inline-flex items-center gap-1.5 shrink-0" onClick={add}><Fi n="plus" />যোগ করুন</button></div>
+    {cats?.map((c: any) => <div key={c.id} className="flex flex-wrap justify-between items-center gap-2 border-b border-line py-2"><span>{c.name}</span><span className="flex gap-3"><button className="inline-flex items-center gap-1" onClick={() => ren(c)}><Fi n="pencil" />সম্পাদনা</button><button className="text-red inline-flex items-center gap-1" onClick={() => del(c)}><Fi n="trash" />মুছুন</button></span></div>)}</div>
+}
+
+function HtmlEditor({ val, onChange, rows = 14, placeholder }: { val: string; onChange: (v: string) => void; rows?: number; placeholder?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const [pv, setPv] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const insert = (snippet: string) => {
+    const el = ref.current
+    const s = el ? el.selectionStart : val.length
+    const e = el ? el.selectionEnd : val.length
+    const next = val.slice(0, s) + snippet + val.slice(e)
+    onChange(next)
+    requestAnimationFrame(() => { if (el) { el.focus(); const pos = s + snippet.length; el.setSelectionRange(pos, pos) } })
+  }
+  const wrapSel = (pre: string, post: string, fallback: string) => {
+    const el = ref.current
+    const s = el ? el.selectionStart : val.length
+    const e = el ? el.selectionEnd : val.length
+    const sel = val.slice(s, e)
+    insert(pre + (sel || fallback) + post)
+  }
+  const addImg = async (el: HTMLInputElement) => {
+    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
+    setBusy(true)
+    try {
+      const url = await up(fs[0])
+      const cap = prompt('ছবির ক্যাপশন লিখুন (খালি রাখলেও চলবে)')?.trim() || ''
+      const tag = cap ? `\n<figure><img src="${url}" alt="${cap.replace(/"/g, '')}"/><figcaption>${cap}</figcaption></figure>\n` : `\n<img src="${url}" alt=""/>\n`
+      insert(tag)
+      toast('ছবি WebP-তে রূপান্তর হয়ে যোগ হয়েছে')
+    } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } finally { setBusy(false) }
+  }
+  const addSub = () => {
+    const el = ref.current
+    const sel = el ? val.slice(el.selectionStart, el.selectionEnd).trim() : ''
+    insert(`\n### ${sel || 'উপ-শিরোনাম'}\n`)
+  }
+  return <div>
+    <textarea ref={ref} className="inp" rows={rows} value={val} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+    <div className="flex flex-wrap gap-1.5 items-center text-sm mt-2">
+      <label className="btn2 cursor-pointer inline-flex items-center gap-1.5 text-xs"><Fi n="picture" />{busy ? 'রূপান্তর হচ্ছে…' : 'লেখার মাঝখানে ছবি যোগ'}<input type="file" accept="image/*" className="hidden" disabled={busy} onChange={e => addImg(e.target)} /></label>
+      <button type="button" className="btn2 text-xs font-bold" title="বোল্ড (**লেখা**)" onClick={() => wrapSel('**', '**', 'বোল্ড লেখা')}>B</button>
+      <button type="button" className="btn2 text-xs italic" title="ইটালিক (*লেখা*)" onClick={() => wrapSel('*', '*', 'ইটালিক লেখা')}>I</button>
+      <button type="button" className="btn2 text-xs underline" title="আন্ডারলাইন (__লেখা__)" onClick={() => wrapSel('__', '__', 'দাগ দেওয়া লেখা')}>U</button>
+      <button type="button" className="btn2 text-xs bg-[#fef08a]" title="মার্ক (==লেখা==)" onClick={() => wrapSel('==', '==', 'চিহ্নিত লেখা')}>Mark</button>
+      <button type="button" className="btn2 inline-flex items-center gap-1 text-xs" onClick={addSub}><Fi n="plus" />শিরোনাম (###)</button>
+      <button type="button" className="btn2 inline-flex items-center gap-1.5 text-xs" onClick={() => setPv(!pv)}><Fi n={pv ? 'eye-crossed' : 'eye'} />{pv ? 'সম্পাদনায় ফিরুন' : 'প্রিভিউ'}</button>
+    </div>
+    <p className="text-xs text-mute mt-1">ফরম্যাটিং: <code>**বোল্ড**</code> • <code>*ইটালিক*</code> • <code>__আন্ডারলাইন__</code> • <code>==মার্ক==</code> • লাইনের শুরুতে <code>### শিরোনাম</code> (সব ছবি স্বয়ংক্রিয়ভাবে WebP হবে)</p>
+    {pv && <div className="prose-bn news-cols sm:columns-2 gap-6 border border-line p-4 mt-2 bg-white" dangerouslySetInnerHTML={{ __html: renderRichText(val) }} />}
+  </div>
+}
+
+function AboutEditor() {
+  const [f, setF] = useState<any>(null)
+  useEffect(() => { api('/about').then(d => setF(d || {})).catch(() => setF({})) }, [])
+  if (!f) return <p>লোড হচ্ছে…</p>
+  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
+  const upl = async (el: HTMLInputElement, fn: (u: string) => void) => { const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return; try { fn(await up(fs[0])); toast('ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
+  const save = async (e: any) => { e.preventDefault(); const { name, tagline, photo, location, email, bio } = f; try { await api('/admin/about', { method: 'PUT', body: { name, tagline, photo, location, email, bio } }); toast('আমার সম্পর্কে হালনাগাদ হয়েছে') } catch (er: any) { toast('ত্রুটি: ' + er.message) } }
+  return <form onSubmit={save} className="max-w-3xl space-y-4"><h2 className="text-2xl font-bold">আমার সম্পর্কে</h2>
+    <label className="block"><span className="text-mute text-sm">নাম</span><input className="inp" value={f.name || ''} onChange={e => set('name', e.target.value)} placeholder="আপনার নাম" /></label>
+    <label className="block"><span className="text-mute text-sm">উপ-শিরোনাম / পরিচয়</span><input className="inp" value={f.tagline || ''} onChange={e => set('tagline', e.target.value)} placeholder="যেমন: লেখক, ভাবুক ও স্মৃতি সংগ্রাহক" /></label>
+    <div className="grid md:grid-cols-2 gap-3">
+      <label className="block"><span className="text-mute text-sm">স্থান / পেশা</span><input className="inp" value={f.location || ''} onChange={e => set('location', e.target.value)} placeholder="যেমন: ঢাকা, বাংলাদেশ" /></label>
+      <label className="block"><span className="text-mute text-sm">যোগাযোগের ইমেইল</span><input className="inp" type="email" value={f.email || ''} onChange={e => set('email', e.target.value)} placeholder="example@gmail.com" /></label>
+    </div>
+    <label className="block"><span className="text-mute text-sm">প্রোফাইল ছবি</span><input type="file" accept="image/*" className="block w-full max-w-full text-sm" onChange={e => upl(e.target, u => set('photo', u))} />{f.photo && <img src={f.photo} alt="" className="h-28 mt-2 object-cover border border-line" />}</label>
+    <div><span className="text-mute text-sm block mb-1">আমার সম্পর্কে বিস্তারিত</span><HtmlEditor rows={10} val={f.bio || ''} onChange={v => set('bio', v)} placeholder="আপনার জীবন, ভাবনা ও এই দিনলিপি সম্পর্কে লিখুন…" /></div>
+    <div className="flex gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/about" target="_blank"><Fi n="eye" />পাতা দেখুন</Link></div></form>
+}
+
+function AdEditor() {
+  const [f, setF] = useState<any>(null)
+  useEffect(() => { api('/about').then(d => setF(d || {})).catch(() => setF({})) }, [])
+  if (!f) return <p>লোড হচ্ছে…</p>
+  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
+  const upl = async (el: HTMLInputElement) => { const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return; try { set('ad_image', await up(fs[0])); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
+  const save = async (e: any) => { e.preventDefault(); try { await api('/admin/about', { method: 'PUT', body: { subheading: f.subheading || '', ad_image: f.ad_image || '', ad_link: f.ad_link || '' } }); window.dispatchEvent(new Event('site-updated')); toast('হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে') } catch (er: any) { toast('ত্রুটি: ' + er.message) } }
+  return <form onSubmit={save} className="max-w-3xl space-y-4"><h2 className="text-2xl font-bold">হেডার উপ-শিরোনাম ও বিজ্ঞাপন</h2>
+    <p className="text-sm text-mute">“দ্য তালুকদার টাইমস” শিরোনামের নিচে বাম পাশে উপ-শিরোনাম এবং ডান পাশে বিজ্ঞাপনের ছবি দেখাবে।</p>
+    <label className="block"><span className="text-mute text-sm">সাইটের উপ-শিরোনাম (বাম পাশে দেখাবে)</span><input className="inp" value={f.subheading || ''} onChange={e => set('subheading', e.target.value)} placeholder="আমার জীবন, আমার গল্প, আমার স্মৃতি" /></label>
+    <div><span className="text-mute text-sm block mb-1">বিজ্ঞাপনের ছবি (ডান পাশে ব্যানার, প্রস্তাবিত মাপ ~৫০০×৯৬)</span>
+      <input type="file" accept="image/*" className="block w-full max-w-full text-sm" onChange={e => upl(e.target)} />
+      {f.ad_image && <div className="mt-3 space-y-2"><div className="border border-line bg-off p-2 max-w-[500px]"><img src={f.ad_image} alt="বিজ্ঞাপন প্রিভিউ" className="w-full h-24 object-cover" /></div>
+        <button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('ad_image', '')}><Fi n="trash" />বিজ্ঞাপনের ছবি সরান</button></div>}
+    </div>
+    <label className="block"><span className="text-mute text-sm">বিজ্ঞাপনের লিংক (ঐচ্ছিক — ক্লিক করলে খুলবে)</span><input className="inp" type="url" value={f.ad_link || ''} onChange={e => set('ad_link', e.target.value)} placeholder="https://example.com" /></label>
+    <div className="flex gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/" target="_blank"><Fi n="globe" />সাইট দেখুন</Link></div></form>
+}
+
+function Manager({ t }: { t: string }) {
+  const c = C[t]; const [rows, setRows] = useState<any[] | null>(null); const [f, setF] = useState<any>(null)
+  const people = useQ(() => api('/admin/people'), []); const cats = useQ(() => api('/categories'), [])
+  const load = () => api('/admin/' + t).then((r: any) => setRows(r || [])).catch((e: any) => { setRows([]); toast('ত্রুটি: ' + e.message) })
+  useEffect(() => { load() }, [])
+  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
+  const edit = async (r: any) => { try { let x: any = { ...r, _p: [], _g: [] }; if (r.id) x = await api(`/admin/${t}/${r.id}`); setF(x) } catch (e: any) { toast('ত্রুটি: ' + e.message) } }
+  const upl = async (el: HTMLInputElement, fn: (u: string[]) => void) => { const files = el.files ? [...el.files] : []; el.value = ''; if (!files.length) return; try { fn(await Promise.all(files.map(up))); toast('ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
+  const save = async (e: any) => {
+    e.preventDefault(); const { _p, _g, categories, ...row } = f
+    c.f.forEach((d: any) => { if ((d.t === 'date' || d.k === 'category_id') && !row[d.k]) row[d.k] = null })
+    if (t === 'journal_entries' && row.status === 'published' && !row.published_at) row.published_at = new Date().toISOString()
+    if (!row.slug) row.slug = slugify(row[c.title]); row.updated_at = new Date().toISOString()
+    try { await api(`/admin/${t}` + (f.id ? '/' + f.id : ''), { method: f.id ? 'PUT' : 'POST', body: { ...row, _p, _g } }) } catch (er: any) { return toast('ত্রুটি: ' + er.message) }
+    toast('সংরক্ষণ করা হয়েছে'); setF(null); load()
+  }
+  const del = async (r: any) => { if (!confirm(`“${r[c.title]}” মুছে ফেলবেন? এটি আর ফেরানো যাবে না।`)) return; try { await api(`/admin/${t}/${r.id}`, { method: 'DELETE' }) } catch (e: any) { return toast('ত্রুটি: ' + e.message) }; toast('মুছে ফেলা হয়েছে'); load() }
+  if (f) {
+    const opts = (d: any) => d.k === 'category_id' ? (cats || []).map((x: any) => [x.id, x.name]) : d.o
+    return <form onSubmit={save} className="max-w-3xl space-y-4"><h2 className="text-2xl font-bold">{f.id ? 'সম্পাদনা' : 'নতুন'} — {c.l}</h2>
+      {t === 'people' && <p className="text-sm bg-off border-l-4 border-red px-3 py-2 text-ink">টিপস: এখানে ব্যাকগ্রাউন্ড-মুক্ত PNG ছবি আপলোড করে লিখলে “জীবনের মানুষ” পাতায় সাদা ব্যাকগ্রাউন্ডে পত্রিকার ফিচার ডিজাইনে সাজানো হবে এবং সেখান থেকে JPG ও PDF হিসেবে ডাউনলোড করা যাবে।</p>}
+      {c.f.map((d: any) => <div key={d.k}><span className="text-mute text-sm block mb-1">{d.l}</span>
+        {d.t === 'text' ? <input className="inp" required={d.k === c.title} value={f[d.k] || ''} onChange={e => set(d.k, e.target.value)} />
+          : d.t === 'area' ? <textarea className="inp" rows={3} value={f[d.k] || ''} onChange={e => set(d.k, e.target.value)} />
+            : d.t === 'html' ? <HtmlEditor val={f[d.k] || ''} onChange={v => set(d.k, v)} />
+              : d.t === 'date' ? <input type="date" className="inp" value={(f[d.k] || '').slice(0, 10)} onChange={e => set(d.k, e.target.value)} />
+                : d.t === 'img' ? <span className="block"><input type="file" className="w-full max-w-full text-sm" accept={d.accept || 'image/*'} onChange={e => upl(e.target, u => set(d.k, u[0]))} />{f[d.k] && <span className="inline-block mt-2 p-2 bg-white border border-line"><img src={f[d.k]} alt="" className="h-28 object-contain" /></span>}</span>
+                  : <select className="inp" value={f[d.k] || ''} onChange={e => set(d.k, e.target.value)}><option value="">— নির্বাচন করুন —</option>{opts(d)?.map(([v, l]: any) => <option key={v} value={v}>{l}</option>)}</select>}</div>)}
+      {c.gal && <div><span className="text-mute text-sm">গ্যালারির ছবি (একাধিক)</span><input type="file" multiple accept="image/*" className="block w-full max-w-full text-sm" onChange={e => upl(e.target, u => set('_g', [...f._g, ...u]))} />
+        <div className="flex flex-wrap gap-2 mt-2">{f._g.map((u: string, i: number) => <span key={u + i} className="relative"><img src={u} alt="" className="h-20" /><button type="button" aria-label="সরান" className="absolute top-0 right-0 bg-red text-white p-1" onClick={() => set('_g', f._g.filter((_: string, j: number) => j !== i))}><Fi n="cross-small" /></button></span>)}</div></div>}
+      {c.link && <fieldset><legend className="text-mute text-sm">সম্পর্কিত মানুষ</legend><div className="flex flex-wrap gap-3">{people?.map((p: any) => <label key={p.id}><input type="checkbox" checked={f._p.includes(p.id)} onChange={e => set('_p', e.target.checked ? [...f._p, p.id] : f._p.filter((x: string) => x !== p.id))} /> {p.name}</label>)}</div></fieldset>}
+      <div className="flex flex-wrap gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><button type="button" className="btn2" onClick={() => setF(null)}>বাতিল</button></div></form>
+  }
+  return <div><div className="flex flex-wrap justify-between items-center gap-2 mb-3"><h2 className="text-2xl font-bold">{c.l}</h2><button className="btn inline-flex items-center gap-1.5" onClick={() => edit({ ...c.blank })}><Fi n="plus" />নতুন যোগ করুন</button></div>
+    {rows === null ? <p>লোড হচ্ছে…</p> : !rows.length ? <p className="text-mute py-8">এখনো কিছু যোগ করা হয়নি।</p> : rows.map(r => <div key={r.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-line py-2.5"><span>{r[c.title]} <span className="text-sm text-mute">({r.visibility === 'public' ? 'সর্বজনীন' : 'ব্যক্তিগত'}{r.status ? ` • ${r.status === 'published' ? 'প্রকাশিত' : 'খসড়া'}` : ''})</span></span>
+      <span className="flex flex-wrap gap-3 shrink-0">{r.visibility === 'public' && ({ journal_entries: '/dinolipi/', people: '/manush/', memories: '/smriti/' }[t]) && <Link className="text-[#1668b2] inline-flex items-center gap-1" to={({ journal_entries: '/dinolipi/', people: '/manush/', memories: '/smriti/' }[t]) + encodeURIComponent(r.slug)} target="_blank"><Fi n="eye" />দেখুন</Link>}<button className="inline-flex items-center gap-1" onClick={() => edit(r)}><Fi n="pencil" />সম্পাদনা</button><button className="text-red inline-flex items-center gap-1" onClick={() => del(r)}><Fi n="trash" />মুছুন</button></span></div>)}</div>
+}

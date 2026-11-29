@@ -1,0 +1,143 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+    font-family: 'Siyam Rupali';
+    src: url('/fonts/Siyamrupali.ttf') format('truetype');
+    font-display: swap
+}
+
+html,
+body,
+input,
+select,
+textarea,
+button {
+    font-family: 'Siyam Rupali', sans-serif
+}
+
+body {
+    color: #222;
+    background: #fff;
+    line-height: 1.7;
+    overflow-x: hidden
+}
+
+:focus-visible {
+    outline: 2px solid #D71920;
+    outline-offset: 2px
+}
+
+.prose-bn {
+    white-space: pre-line;
+    font-size: 1.02rem;
+    line-height: 1.95;
+    overflow-wrap: anywhere
+}
+
+@media (min-width: 640px) {
+    .prose-bn {
+        font-size: 1.15rem;
+        line-height: 2.1
+    }
+}
+
+.prose-bn img {
+    margin: 1rem auto;
+    max-width: 100%;
+    height: auto
+}
+
+.news-cols {
+    column-rule: 1px solid #e5e5e5
+}
+
+.news-cols h1,
+.news-cols h2,
+.news-cols h3,
+.news-cols h4 {
+    font-weight: 700;
+    color: #111;
+    margin: .85rem 0 .35rem;
+    border-bottom: 1px solid #e5e5e5;
+    padding-bottom: .15rem;
+    break-after: avoid
+}
+
+.news-cols h1 { font-size: 1.35rem }
+.news-cols h2 { font-size: 1.22rem }
+.news-cols h3 { font-size: 1.12rem }
+.news-cols h4 { font-size: 1.04rem }
+.prose-bn strong { font-weight: 700; color: #111 }
+.prose-bn em { font-style: italic }
+.prose-bn u { text-decoration: underline; text-underline-offset: 3px }
+.prose-bn mark { background: #fef08a; color: #111; padding: 0 .2rem; border-radius: 2px }
+
+.news-cols figure {
+    break-inside: avoid;
+    margin: .85rem 0
+}
+
+.news-cols figure img,
+.news-cols img {
+    max-width: 100%;
+    width: auto;
+    max-height: 210px;
+    height: auto;
+    display: block;
+    break-inside: avoid;
+    margin: .25rem auto;
+    object-fit: cover
+}
+
+@media (min-width: 640px) {
+
+    .news-cols figure img,
+    .news-cols img {
+        max-height: 340px
+    }
+}
+
+.news-cols figcaption {
+    font-size: .78rem;
+    color: #555;
+    margin-top: .3rem;
+    line-height: 1.4
+}
+
+.prose-feature p+p {
+    text-indent: 1.25rem;
+    margin-top: .55rem
+}
+
+.prose-feature img {
+    margin: .75rem auto;
+    max-width: 100%;
+    height: auto
+}
+
+.inp {
+    width: 100%;
+    border: 1px solid #E5E5E5;
+    padding: .5rem .75rem;
+    background: #fff
+}
+
+.btn {
+    background: #D71920;
+    color: #fff;
+    padding: .5rem 1.1rem
+}
+
+.btn2 {
+    border: 1px solid #222;
+    padding: .5rem 1.1rem
+}
+
+.fi {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    line-height: 1
+}

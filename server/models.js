@@ -1,0 +1,14 @@
+import mongoose from 'mongoose'
+const O=mongoose.Schema.Types.ObjectId
+const opt={timestamps:{createdAt:'created_at',updatedAt:'updated_at'}}
+const vis={visibility:{type:String,enum:['public','private'],default:'public'}}
+const G=[{_id:false,image_url:String,caption:String}]
+export const User=mongoose.model('User',new mongoose.Schema({email:{type:String,unique:true},password_hash:String,role:{type:String,default:'admin'}}))
+export const Cat=mongoose.model('Category',new mongoose.Schema({name:{type:String,required:true},slug:{type:String,unique:true,required:true},type:{type:String,default:'journal'}}))
+export const Journal=mongoose.model('Journal',new mongoose.Schema({title:{type:String,required:true},slug:{type:String,unique:true,required:true},excerpt:String,content:String,cover_image:String,byline:String,photo_credit:String,
+ category_id:{type:O,ref:'Category',default:null},...vis,status:{type:String,enum:['draft','published'],default:'published'},published_at:Date,tags:[String],people:[{type:O,ref:'Person'}]},opt).index({published_at:-1}))
+export const Person=mongoose.model('Person',new mongoose.Schema({name:{type:String,required:true},headline:String,nickname:String,slug:{type:String,unique:true,required:true},profile_image:String,photo_credit:String,relationship:String,byline:String,
+ introduction:String,biography:String,first_met_date:Date,...vis,tags:[String],gallery:G},opt).index({name:1}))
+export const Memory=mongoose.model('Memory',new mongoose.Schema({title:{type:String,required:true},slug:{type:String,unique:true,required:true},excerpt:String,description:String,byline:String,photo_credit:String,event_date:Date,...vis,
+ gallery:G,people:[{type:O,ref:'Person'}]},opt).index({event_date:-1}))
+export const About=mongoose.model('About',new mongoose.Schema({name:String,tagline:String,photo:String,location:String,email:String,bio:String,subheading:String,ad_image:String,ad_link:String},opt))

@@ -1,0 +1,95 @@
+import 'dotenv/config'
+import express from 'express'
+import mongoose from 'mongoose'
+import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
+import multer from 'multer'
+import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
+import path from 'path'
+import fs from 'fs'
+import crypto from 'crypto'
+import {fileURLToPath} from 'url'
+import {User,Cat,Journal,Person,Memory,About} from './models.js'
+const __d=path.dirname(fileURLToPath(import.meta.url))
+const{MONGODB_URI,JWT_SECRET,PORT=5000}=process.env
+if(!MONGODB_URI||!JWT_SECRET){console.error('.env-এ MONGODB_URI ও JWT_SECRET দিন');process.exit(1)}
+const UP=process.env.UPLOAD_DIR||path.join(__d,'uploads');fs.mkdirSync(UP,{recursive:true})
+const PJ={visibility:'public',status:'published'},PV={visibility:'public'}
+const Q=(r,k)=>typeof r.query[k]==='string'?r.query[k]:''
+const rx=q=>new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')
+const out=d=>{const{_id,__v,gallery,people,password_hash,...r}=d;return{...r,id:String(_id)}}
+const gal=g=>(g||[]).map((x,i)=>({id:String(i),image_url:x.image_url,caption:x.caption}))
+const cmap=async()=>Object.fromEntries((await Cat.find().lean()).map(c=>[String(c._id),c.name]))
+const jOut=(d,cm)=>({...out(d),category_id:d.category_id?String(d.category_id):null,categories:d.category_id&&cm[String(d.category_id)]?{name:cm[String(d.category_id)]}:null})
+const mOut=d=>({...out(d),memory_gallery:gal(d.gallery).slice(0,1)})
+const wrap=f=>(a,b,c)=>f(a,b,c).catch(c)
+const lim=(r,d)=>Math.max(1,Math.min(parseInt(Q(r,'limit'))||d,200))
+const api=express.Router()
+
+// ---- auth (নিবন্ধন নেই; অ্যাডমিন শুধু create-admin স্ক্রিপ্টে তৈরি হয়)
+api.post('/auth/login',rateLimit({windowMs:15*60*1000,limit:10}),wrap(async(req,res)=>{
+ const u=await User.findOne({email:String(req.body?.email||'').trim().toLowerCase()})
+ if(!u||!await bcrypt.compare(String(req.body?.password||''),u.password_hash))return res.status(401).json({error:'ইমেইল বা পাসওয়ার্ড সঠিক নয়'})
+ res.json({token:jwt.sign({id:u.id,role:u.role},JWT_SECRET,{expiresIn:'7d'})})}))
+const auth=(req,res,next)=>{try{req.u=jwt.verify((req.headers.authorization||'').slice(7),JWT_SECRET);next()}catch{res.status(401).json({error:'অনুমতি নেই'})}}
+api.get('/auth/me',auth,wrap(async(req,res)=>{const u=await User.findById(req.u.id).lean();u?res.json({email:u.email,role:u.role}):res.status(401).json({error:'অনুমতি নেই'})}))
+
+// ---- সর্বজনীন (শুধু public/published ডেটা)
+api.get('/categories',wrap(async(q,r)=>r.json((await Cat.find({type:'journal'}).sort('name').lean()).map(out))))
+api.get('/journal',wrap(async(req,res)=>{const q=Q(req,'q'),cat=Q(req,'cat'),ex=Q(req,'exclude'),yr=Q(req,'year'),f={...PJ}
+ if(q)f.$or=[{title:rx(q)},{content:rx(q)},{excerpt:rx(q)},{tags:rx(q)}]
+ if(mongoose.isValidObjectId(cat))f.category_id=cat
+ if(mongoose.isValidObjectId(ex))f._id={$ne:ex}
+ if(/^\d{4}$/.test(yr))f.published_at={$gte:new Date(yr+'-01-01T00:00:00.000Z'),$lte:new Date(yr+'-12-31T23:59:59.999Z')}
+ const cm=await cmap();res.json((await Journal.find(f).select('-content').sort('-published_at').limit(lim(req,9)).lean()).map(d=>jOut(d,cm)))}))
+api.get('/journal/:slug',wrap(async(req,res)=>{const d=await Journal.findOne({...PJ,slug:req.params.slug}).populate({path:'people',match:PV,select:'name slug'}).lean();if(!d)return res.status(404).end()
+ res.json({...jOut(d,await cmap()),journal_people:(d.people||[]).filter(Boolean).map(p=>({people:{name:p.name,slug:p.slug}}))})}))
+api.get('/people',wrap(async(req,res)=>{const q=Q(req,'q'),rel=Q(req,'rel'),f={...PV}
+ if(q)f.$or=['name','nickname','introduction','relationship'].map(k=>({[k]:rx(q)})).concat([{tags:rx(q)}])
+ if(rel)f.relationship=rel
+ const s={name:'name',first_met_date:'first_met_date'}[Q(req,'sort')]||'-created_at'
+ res.json((await Person.find(f).select('-biography -gallery').collation({locale:'bn'}).sort(s).limit(lim(req,100)).lean()).map(out))}))
+api.get('/people/:slug',wrap(async(req,res)=>{const d=await Person.findOne({...PV,slug:req.params.slug}).lean();if(!d)return res.status(404).end()
+ const[ms,js]=await Promise.all([Memory.find({...PV,people:d._id}).select('title slug').lean(),Journal.find({...PJ,people:d._id}).select('title slug').lean()])
+ res.json({...out(d),person_gallery:gal(d.gallery),memory_people:ms.map(m=>({memories:{title:m.title,slug:m.slug}})),journal_people:js.map(j=>({journal_entries:{title:j.title,slug:j.slug}}))})}))
+api.get('/memories',wrap(async(req,res)=>{const q=Q(req,'q'),yr=Q(req,'year'),f={...PV}
+ if(q)f.$or=[{title:rx(q)},{description:rx(q)}]
+ if(/^\d{4}$/.test(yr))f.event_date={$gte:new Date(yr+'-01-01T00:00:00.000Z'),$lte:new Date(yr+'-12-31T23:59:59.999Z')}
+ res.json((await Memory.find(f).sort('-event_date').limit(lim(req,60)).lean()).map(mOut))}))
+api.get('/memories/:slug',wrap(async(req,res)=>{const d=await Memory.findOne({...PV,slug:req.params.slug}).populate({path:'people',match:PV,select:'name slug'}).lean();if(!d)return res.status(404).end()
+ res.json({...out(d),memory_gallery:gal(d.gallery),memory_people:(d.people||[]).filter(Boolean).map(p=>({people:{name:p.name,slug:p.slug}}))})}))
+api.get('/search',wrap(async(req,res)=>{const q=Q(req,'q').trim();if(!q)return res.json({j:[],p:[],m:[]});const r=rx(q),cm=await cmap()
+ const[j,p,m]=await Promise.all([Journal.find({...PJ,$or:[{title:r},{content:r},{excerpt:r},{tags:r}]}).select('-content').limit(20).lean(),
+  Person.find({...PV,$or:[{name:r},{nickname:r},{introduction:r},{relationship:r},{tags:r}]}).select('-biography -gallery').limit(20).lean(),
+  Memory.find({...PV,$or:[{title:r},{description:r}]}).limit(20).lean()])
+ res.json({j:j.map(d=>jOut(d,cm)),p:p.map(out),m:m.map(mOut)})}))
+api.get('/about',wrap(async(req,res)=>{const d=await About.findOne().lean();res.json(d?out(d):{})}))
+
+// ---- অ্যাডমিন (JWT + admin role বাধ্যতামূলক)
+const M={journal_entries:Journal,people:Person,memories:Memory,categories:Cat}
+api.use('/admin',auth,(req,res,next)=>req.u.role==='admin'?next():res.status(403).json({error:'অনুমতি নেই'}))
+api.get('/admin/stats',wrap(async(req,res)=>{const n=(m)=>m.aggregate([{$group:{_id:null,n:{$sum:{$size:{$ifNull:['$gallery',[]]}}}}}])
+ const[a,b,c,pg,mg,pub,priv]=await Promise.all([Journal.countDocuments(),Person.countDocuments(),Memory.countDocuments(),n(Person),n(Memory),Journal.countDocuments(PJ),Journal.countDocuments({visibility:'private'})])
+ res.json([a,b,c,pg[0]?.n||0,mg[0]?.n||0,pub,priv])}))
+api.get('/admin/recent',wrap(async(q,r)=>r.json((await Journal.find().select('title updated_at').sort('-updated_at').limit(5).lean()).map(out))))
+api.put('/admin/about',wrap(async(req,res)=>{const u={};for(const k of['name','tagline','photo','location','email','bio','subheading','ad_image','ad_link'])if(req.body&&k in req.body)u[k]=req.body[k]
+ const d=await About.findOneAndUpdate({},{$set:u},{upsert:true,new:true}).lean();res.json(out(d))}))
+const upl=multer({storage:multer.diskStorage({destination:UP,filename:(q,f,cb)=>cb(null,Date.now()+'-'+crypto.randomBytes(4).toString('hex')+path.extname(f.originalname).toLowerCase().replace(/[^.\w]/g,''))}),
+ limits:{fileSize:8*1024*1024},fileFilter:(q,f,cb)=>cb(null,/^image\/(jpeg|png|webp|gif)$/.test(f.mimetype))})
+api.post('/admin/upload',upl.single('file'),(req,res)=>req.file?res.json({url:'/uploads/'+req.file.filename}):res.status(400).json({error:'শুধু ছবি (সর্বোচ্চ ৮ MB) আপলোড করা যাবে'}))
+const body=(t,b)=>{const{_p,_g,id,_id,created_at,updated_at,__v,...r}=b;if(t!=='categories'){if(Array.isArray(_p))r.people=_p;if(Array.isArray(_g))r.gallery=_g.map(u=>({image_url:u}))};return r}
+const mdl=(req,res,next)=>{req.m=M[req.params.t];req.m?next():res.status(404).end()}
+api.get('/admin/:t',mdl,wrap(async(req,res)=>res.json((await req.m.find().select('-content -biography -gallery').sort('-created_at').lean()).map(out))))
+api.get('/admin/:t/:id',mdl,wrap(async(req,res)=>{const d=mongoose.isValidObjectId(req.params.id)&&await req.m.findById(req.params.id).lean();if(!d)return res.status(404).end()
+ res.json({...out(d),_p:(d.people||[]).map(String),_g:(d.gallery||[]).map(g=>g.image_url)})}))
+api.post('/admin/:t',mdl,wrap(async(req,res)=>res.json(out((await req.m.create(body(req.params.t,req.body))).toObject()))))
+api.put('/admin/:t/:id',mdl,wrap(async(req,res)=>{if(!mongoose.isValidObjectId(req.params.id))return res.status(404).end();const d=await req.m.findByIdAndUpdate(req.params.id,body(req.params.t,req.body),{new:true,runValidators:true}).lean();d?res.json(out(d)):res.status(404).end()}))
+api.delete('/admin/:t/:id',mdl,wrap(async(req,res)=>{if(!mongoose.isValidObjectId(req.params.id))return res.status(404).end();const d=await req.m.findByIdAndDelete(req.params.id);d?res.json({ok:true}):res.status(404).end()}))
+
+const app=express();app.disable('x-powered-by');app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],imgSrc:["'self'","data:","https:","http:"],styleSrc:["'self'","'unsafe-inline'"],scriptSrc:["'self'"],upgradeInsecureRequests:null}}}));app.use(express.json({limit:'1mb'}))
+app.use('/api',api);app.use('/api',(q,r)=>r.status(404).end())
+app.use('/uploads',express.static(UP,{maxAge:'7d'}));app.use(express.static(path.join(__d,'../dist')))
+app.get('*',(q,r)=>r.sendFile(path.join(__d,'../dist/index.html')))
+app.use((e,req,res,next)=>res.status(e.code===11000?409:400).json({error:e.code===11000?'এই স্লাগ আগে থেকেই আছে':e.message}))
+await mongoose.connect(MONGODB_URI);app.listen(PORT,()=>console.log('চালু: http://localhost:'+PORT))
