@@ -141,3 +141,14 @@ body {
     vertical-align: middle;
     line-height: 1
 }
+
+@keyframes shimmerSweep {
+    0% { background-position: 200% 0 }
+    100% { background-position: -200% 0 }
+}
+
+.shimmer {
+    background: linear-gradient(90deg, #f1f1f1 25%, #e4e4e4 50%, #f1f1f1 75%);
+    background-size: 200% 100%;
+    animation: shimmerSweep 1.3s ease-in-out infinite
+}

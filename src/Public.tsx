@@ -1,12 +1,18 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import DOMPurify from 'dompurify'
-import { toJpeg } from 'html-to-image'
-import { jsPDF } from 'jspdf'
 import { api, useQ, dt, L, cl, Fi, toast, renderRichText } from './lib'
 const REL = ['বন্ধু', 'সহপাঠী', 'সহকর্মী', 'শিক্ষক', 'পরিচিত', 'আত্মীয়', 'অন্যান্য']
-const Img = ({ s, c = '', alt = '' }: any) => s ? <img src={s} loading="lazy" decoding="async" alt={alt} className={'object-cover object-center w-full ' + c} /> : <div className={'bg-off border border-line grid place-items-center text-mute ' + c}><span className="flex flex-col items-center gap-1"><Fi n="picture" c="text-2xl" /><span>ছবি নেই</span></span></div>
-const Sk = () => <div className="animate-pulse space-y-3 py-8"><div className="h-6 bg-line w-2/3" /><div className="h-48 bg-line" /><div className="h-4 bg-line w-1/2" /></div>
+function FadeImg({ s, c = '', alt = '', eager = false }: any) {
+  const [ok, setOk] = useState(false)
+  const ref = useRef<HTMLImageElement>(null)
+  useEffect(() => { setOk(Boolean(ref.current?.complete && ref.current?.naturalWidth > 0)) }, [s])
+  return <div className={'relative overflow-hidden ' + c}>
+    {!ok && <div className="shimmer absolute inset-0" />}
+    <img ref={ref} src={s} loading={eager ? 'eager' : 'lazy'} decoding="async" alt={alt} onLoad={() => setOk(true)} onError={() => setOk(true)} className={'w-full h-full object-cover object-center transition-opacity duration-300 ' + (ok ? 'opacity-100' : 'opacity-0')} />
+  </div>
+}
+const Img = ({ s, c = '', alt = '' }: any) => s ? <FadeImg s={s} c={c} alt={alt} /> : <div className={'bg-off border border-line grid place-items-center text-mute ' + c}><span className="flex flex-col items-center gap-1"><Fi n="picture" c="text-2xl" /><span>ছবি নেই</span></span></div>
+const Sk = () => <div className="space-y-4 py-8"><div className="shimmer h-7 w-2/3" /><div className="shimmer h-52 w-full" /><div className="grid grid-cols-3 gap-4"><div className="shimmer h-4" /><div className="shimmer h-4" /><div className="shimmer h-4" /></div></div>
 const Empty = ({ m }: any) => <p className="py-16 text-center text-mute">{m}</p>
 const H = ({ t, to }: any) => <div className="flex items-end justify-between border-t-2 border-ink mt-10 mb-4 pt-2"><h2 className="text-2xl font-bold border-b-2 border-red">{t}</h2>{to && <Link to={to} className="text-red text-sm inline-flex items-center gap-0.5">সব দেখুন<Fi n="angle-small-right" /></Link>}</div>
 const JCard = ({ e, big, noImg }: any) => <Link to={L('/dinolipi', e.slug)} className="block group">{!noImg && <div className="overflow-hidden"><Img s={e.cover_image} alt={e.title} c={big ? 'h-48 sm:h-auto sm:aspect-[16/9]' : 'h-40 sm:h-auto sm:aspect-[16/10]'} /></div>}
@@ -19,9 +25,9 @@ const MCard = ({ m }: any) => <Link to={L('/smriti', m.slug)} className="block g
 const Grid = ({ c, children }: any) => <div className={'grid gap-6 grid-cols-1 sm:grid-cols-2 ' + c}>{children}</div>
 
 export function Home() {
-  const j = useQ(() => api('/journal?limit=9'), [])
-  const p = useQ(() => api('/people?limit=4'), [])
-  const m = useQ(() => api('/memories?limit=4'), [])
+  const j = useQ(() => api('/journal?limit=9'), [], '/journal?limit=9')
+  const p = useQ(() => api('/people?limit=4'), [], '/people?limit=4')
+  const m = useQ(() => api('/memories?limit=4'), [], '/memories?limit=4')
   if (j === undefined) return <Sk />
   const [f, ...r] = j || []
   const side = r.slice(0, 4)
@@ -38,9 +44,10 @@ export function Home() {
 
 export function Journal() {
   const [q, setQ] = useState(''); const [cat, setCat] = useState(''); const [yr, setYr] = useState(''); const [lim, setLim] = useState(9)
-  const cats = useQ(() => api('/categories'), [])
+  const cats = useQ(() => api('/categories'), [], '/categories')
   const y = new Date().getFullYear()
-  const rows = useQ(() => api(`/journal?limit=${lim + 1}&q=${encodeURIComponent(q)}&cat=${cat}&year=${yr}`), [q, cat, yr, lim])
+  const jUrl = `/journal?limit=${lim + 1}&q=${encodeURIComponent(q)}&cat=${cat}&year=${yr}`
+  const rows = useQ(() => api(jUrl), [q, cat, yr, lim], jUrl)
   return <div className="py-6"><h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4">আমার দিনলিপি</h2>
     <div className="grid md:grid-cols-3 gap-3 mb-6 pb-4 border-b border-line">
       <input className="inp" placeholder="শিরোনাম বা লেখায় খুঁজুন…" aria-label="অনুসন্ধান" value={q} onChange={e => { setQ(e.target.value); setLim(9) }} />
@@ -52,8 +59,10 @@ export function Journal() {
 
 export function Article() {
   const { slug } = useParams()
-  const a = useQ(() => api('/journal/' + encodeURIComponent(slug || '')), [slug])
-  const rel = useQ(() => a ? api(`/journal?limit=3&cat=${a.category_id || ''}&exclude=${a.id}`) : [], [a?.id])
+  const aUrl = '/journal/' + encodeURIComponent(slug || '')
+  const a = useQ(() => api(aUrl), [slug], aUrl)
+  const relUrl = a ? `/journal?limit=3&cat=${a.category_id || ''}&exclude=${a.id}` : ''
+  const rel = useQ(() => a ? api(relUrl) : [], [a?.id], relUrl || undefined)
   if (a === undefined) return <Sk />; if (!a) return <NotFound />
   const badge = a.categories?.name ? `আমার দিনলিপি • ${a.categories.name}` : 'আমার দিনলিপি'
   return <EditorialSheet
@@ -78,7 +87,8 @@ export function Article() {
 
 export function People() {
   const [q, setQ] = useState(''); const [rl, setRl] = useState(''); const [so, setSo] = useState('created_at')
-  const rows = useQ(() => api(`/people?q=${encodeURIComponent(q)}&rel=${encodeURIComponent(rl)}&sort=${so}`), [q, rl, so])
+  const pUrl = `/people?q=${encodeURIComponent(q)}&rel=${encodeURIComponent(rl)}&sort=${so}`
+  const rows = useQ(() => api(pUrl), [q, rl, so], pUrl)
   return <div className="py-6"><h2 className="text-2xl sm:text-3xl md:text-4xl font-bold">আমার জীবনের মানুষগুলো</h2><p className="text-mute text-base sm:text-lg mb-4">প্রতিটি মানুষ একটি গল্প, প্রতিটি গল্প একটি স্মৃতি।</p>
     <div className="grid md:grid-cols-[2fr_1fr] gap-3 mb-3"><input className="inp" aria-label="অনুসন্ধান" placeholder="নাম, ডাকনাম বা বিবরণে খুঁজুন…" value={q} onChange={e => setQ(e.target.value)} />
       <select className="inp" aria-label="সাজান" value={so} onChange={e => setSo(e.target.value)}><option value="created_at">সম্প্রতি যোগ করা</option><option value="name">বর্ণানুক্রমে</option><option value="first_met_date">প্রথম দেখার তারিখ</option></select></div>
@@ -158,6 +168,7 @@ function EditorialSheet({
         }))
         if (cancelled) return
         const w = el.offsetWidth, h = el.offsetHeight
+        const [{ toJpeg }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')])
         const dataUrl = await toJpeg(el, { pixelRatio: 2, quality: 0.95, backgroundColor: '#ffffff', width: w, height: h })
         const base = fileSlug || 'the-talukder-times'
         if (dl === 'jpg') {
@@ -194,7 +205,8 @@ function EditorialSheet({
 
 export function Person() {
   const { slug } = useParams()
-  const p = useQ(() => api('/people/' + encodeURIComponent(slug || '')), [slug])
+  const pUrl = '/people/' + encodeURIComponent(slug || '')
+  const p = useQ(() => api(pUrl), [slug], pUrl)
   if (p === undefined) return <Sk />; if (!p) return <NotFound />
   const ms = (p.memory_people || []).map((x: any) => x.memories).filter((x: any) => x), js = (p.journal_people || []).map((x: any) => x.journal_entries).filter((x: any) => x)
   return <EditorialSheet
@@ -221,7 +233,8 @@ export function Person() {
 
 export function Memories() {
   const [yr, setYr] = useState(''); const [q, setQ] = useState(''); const y = new Date().getFullYear()
-  const rows = useQ(() => api(`/memories?q=${encodeURIComponent(q)}&year=${yr}`), [yr, q])
+  const mUrl = `/memories?q=${encodeURIComponent(q)}&year=${yr}`
+  const rows = useQ(() => api(mUrl), [yr, q], mUrl)
   return <div className="py-6"><h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4">স্মৃতির অ্যালবাম</h2><div className="grid md:grid-cols-[2fr_1fr] gap-3 mb-6 pb-4 border-b border-line">
     <input className="inp" aria-label="অনুসন্ধান" placeholder="স্মৃতি খুঁজুন…" value={q} onChange={e => setQ(e.target.value)} />
     <select className="inp" aria-label="বছর" value={yr} onChange={e => setYr(e.target.value)}><option value="">সব বছর</option>{Array.from({ length: 30 }, (_, i) => y - i).map(v => <option key={v} value={v}>{new Date(v, 5).toLocaleDateString('bn-BD', { year: 'numeric' })}</option>)}</select></div>
@@ -230,7 +243,8 @@ export function Memories() {
 
 export function Memory() {
   const { slug } = useParams()
-  const m = useQ(() => api('/memories/' + encodeURIComponent(slug || '')), [slug])
+  const mUrl = '/memories/' + encodeURIComponent(slug || '')
+  const m = useQ(() => api(mUrl), [slug], mUrl)
   if (m === undefined) return <Sk />; if (!m) return <NotFound />
   const lead = m.memory_gallery?.[0]
   return <EditorialSheet
@@ -276,7 +290,7 @@ const DEFAULT_ABOUT_BIO = `দ্য তালুকদার টাইমস �
 এই ওয়েবসাইটের প্রতিটি লেখা, মানুষের গল্প, স্মৃতি এবং পরিচিতি পাতা যেকোনো ডিভাইস — মোবাইল হোক বা ডেস্কটপ — থেকে সরাসরি ডেস্কটপ পত্রিকার পাতার আদলে JPG ছবি ও PDF ফাইল হিসেবে ডাউনলোড ও সংরক্ষণ করা যায়।`
 
 export function About() {
-  const a = useQ(() => api('/about'), [])
+  const a = useQ(() => api('/about'), [], '/about')
   if (a === undefined) return <Sk />
   const name = a?.name || 'দ্য তালুকদার টাইমস'
   const quote = a?.tagline || 'জীবনের প্রতিটি দিন, প্রিয় মানুষ এবং অমূল্য স্মৃতিগুলোকে খবরের কাগজের পাতায় চিরস্থায়ী করে রাখার ব্যক্তিগত আর্কাইভ।'

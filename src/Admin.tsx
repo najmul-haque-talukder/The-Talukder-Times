@@ -146,7 +146,7 @@ function AdEditor() {
   if (!f) return <p>লোড হচ্ছে…</p>
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
   const upl = async (el: HTMLInputElement) => { const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return; try { set('ad_image', await up(fs[0])); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
-  const save = async (e: any) => { e.preventDefault(); try { await api('/admin/about', { method: 'PUT', body: { subheading: f.subheading || '', ad_image: f.ad_image || '', ad_link: f.ad_link || '' } }); window.dispatchEvent(new Event('site-updated')); toast('হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে') } catch (er: any) { toast('ত্রুটি: ' + er.message) } }
+  const save = async (e: any) => { e.preventDefault(); const body = { subheading: f.subheading || '', ad_image: f.ad_image || '', ad_link: f.ad_link || '' }; try { await api('/admin/about', { method: 'PUT', body }); try { localStorage.setItem('tt_site', JSON.stringify(body)) } catch { }; window.dispatchEvent(new Event('site-updated')); toast('হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে') } catch (er: any) { toast('ত্রুটি: ' + er.message) } }
   return <form onSubmit={save} className="max-w-3xl space-y-4"><h2 className="text-2xl font-bold">হেডার উপ-শিরোনাম ও বিজ্ঞাপন</h2>
     <p className="text-sm text-mute">“দ্য তালুকদার টাইমস” শিরোনামের নিচে বাম পাশে উপ-শিরোনাম এবং ডান পাশে বিজ্ঞাপনের ছবি দেখাবে।</p>
     <label className="block"><span className="text-mute text-sm">সাইটের উপ-শিরোনাম (বাম পাশে দেখাবে)</span><input className="inp" value={f.subheading || ''} onChange={e => set('subheading', e.target.value)} placeholder="আমার জীবন, আমার গল্প, আমার স্মৃতি" /></label>

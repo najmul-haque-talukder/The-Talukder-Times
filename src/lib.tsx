@@ -1,9 +1,23 @@
 import { useEffect, useState } from 'react'
 import DOMPurify from 'dompurify'
+const mem = new Map<string, any>(), inflight = new Map<string, Promise<any>>()
+export const peekCache = (p: string) => mem.get(p)
 export async function api(p: string, o: any = {}) {
+    const m = (o.method || 'GET').toUpperCase(), isPubGet = m === 'GET' && !p.startsWith('/admin') && !p.startsWith('/auth')
+    if (!isPubGet && m !== 'GET') mem.clear()
+    if (isPubGet && inflight.has(p)) return inflight.get(p)
     const t = localStorage.getItem('tk'), fd = o.body instanceof FormData
-    const r = await fetch('/api' + p, { method: o.method || 'GET', headers: { ...(o.body && !fd ? { 'Content-Type': 'application/json' } : {}), ...(t ? { Authorization: 'Bearer ' + t } : {}) }, body: o.body ? (fd ? o.body : JSON.stringify(o.body)) : undefined })
-    if (r.status === 404) return null; const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || 'ত্রুটি হয়েছে'); return j
+    const req = fetch('/api' + p, { method: m, headers: { ...(o.body && !fd ? { 'Content-Type': 'application/json' } : {}), ...(t ? { Authorization: 'Bearer ' + t } : {}) }, body: o.body ? (fd ? o.body : JSON.stringify(o.body)) : undefined })
+        .then(async r => {
+            if (r.status === 404) { if (isPubGet) mem.set(p, null); return null }
+            const j = await r.json().catch(() => null)
+            if (!r.ok) throw new Error(j?.error || 'ত্রুটি হয়েছে')
+            if (isPubGet) mem.set(p, j)
+            return j
+        })
+        .finally(() => { if (isPubGet) inflight.delete(p) })
+    if (isPubGet) inflight.set(p, req)
+    return req
 }
 export const dt = (s?: string | null) => s ? new Date(s).toLocaleDateString('bn-BD', { year: 'numeric', month: 'long', day: 'numeric' }) : ''
 export const L = (p: string, s: string) => `${p}/${encodeURIComponent(s)}`
@@ -40,7 +54,16 @@ export function renderRichText(raw?: string | null) {
     s = s.replace(/\u0000T(\d+)\u0000/g, (_, i) => tags[Number(i)])
     return DOMPurify.sanitize(s)
 }
-export function useQ(f: () => any, d: any[]) { const [v, s] = useState<any>(undefined); useEffect(() => { let ok = true; s(undefined); Promise.resolve(f()).then((r: any) => ok && s(r)).catch(() => ok && s(null)); return () => { ok = false } }, d); return v }
+export function useQ(f: () => any, d: any[], key?: string) {
+    const [v, s] = useState<any>(() => (key && mem.has(key) ? mem.get(key) : undefined))
+    useEffect(() => {
+        let ok = true
+        if (!key || !mem.has(key)) s(undefined)
+        Promise.resolve(f()).then((r: any) => ok && s(r)).catch(() => ok && s(prev => (prev !== undefined ? prev : null)))
+        return () => { ok = false }
+    }, d)
+    return v
+}
 export const toast = (m: string) => window.dispatchEvent(new CustomEvent('t', { detail: m }))
 export const Fi = ({ n, c = '' }: { n: string; c?: string }) => <i className={`fi fi-rr-${n} ${c}`} aria-hidden="true" />
 export function Toasts() { const [m, s] = useState(''); useEffect(() => { let tm: any; const h = (e: any) => { s(e.detail); clearTimeout(tm); tm = setTimeout(() => s(''), 3500) }; window.addEventListener('t', h); return () => { clearTimeout(tm); window.removeEventListener('t', h) } }, []); return m ? <div role="status" className="fixed bottom-4 right-4 bg-ink text-white px-4 py-2 z-50">{m}</div> : null }

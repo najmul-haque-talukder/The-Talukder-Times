@@ -1,17 +1,39 @@
 import { BrowserRouter, Routes, Route, Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Home, Journal, Article, People, Person, Memories, Memory, Search, About, NotFound } from './Public'
-import { Login, Admin } from './Admin'
 import { Toasts, Fi, api } from './lib'
+const Login = lazy(() => import('./Admin').then(m => ({ default: m.Login })))
+const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
 const nav = [['/', 'প্রচ্ছদ', 'home'], ['/dinolipi', 'আমার দিনলিপি', 'book-open-cover'], ['/manush', 'জীবনের মানুষ', 'users'], ['/smriti', 'স্মৃতির অ্যালবাম', 'picture'], ['/about', 'আমার সম্পর্কে', 'info']]
 const safeUrl = (u?: string) => u && /^(https?:\/\/|\/)/i.test(u.trim()) ? u.trim() : ''
+const readSiteCache = () => { try { const raw = localStorage.getItem('tt_site'); return raw ? JSON.parse(raw) : undefined } catch { return undefined } }
 function Layout() {
-  const [o, setO] = useState(false); const [s, setS] = useState(false); const [site, setSite] = useState<any>(null); const go = useNavigate()
-  useEffect(() => { const ld = () => api('/about').then(d => d && setSite(d)).catch(() => { }); ld(); window.addEventListener('site-updated', ld); return () => window.removeEventListener('site-updated', ld) }, [])
+  const [o, setO] = useState(false); const [s, setS] = useState(false)
+  const [site, setSite] = useState<any>(() => readSiteCache())
+  const [adLoaded, setAdLoaded] = useState(false)
+  const adRef = useRef<HTMLImageElement>(null)
+  const go = useNavigate()
+  useEffect(() => {
+    const ld = () => api('/site').then(d => {
+      const val = d || {}
+      setSite(val)
+      try { localStorage.setItem('tt_site', JSON.stringify(val)) } catch { }
+    }).catch(() => setSite((prev: any) => prev ?? {}))
+    ld(); window.addEventListener('site-updated', ld); return () => window.removeEventListener('site-updated', ld)
+  }, [])
+  useEffect(() => { setAdLoaded(Boolean(adRef.current?.complete && adRef.current?.naturalWidth > 0)) }, [site?.ad_image])
   const d = new Date().toLocaleDateString('bn-BD', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
   const lk = ({ isActive }: any) => 'inline-flex items-center gap-1.5 py-2 px-1 border-b-2 ' + (isActive ? 'border-red text-red' : 'border-transparent')
   const adHref = safeUrl(site?.ad_link)
-  const adBox = site?.ad_image ? <div className="relative border border-line bg-off overflow-hidden h-[64px] sm:h-[84px] md:h-[96px]"><img src={site.ad_image} alt="বিজ্ঞাপন" className="w-full h-full object-cover" /><span className="absolute top-1 right-1 bg-white/85 text-[10px] text-mute px-1.5 py-0.5 leading-none">বিজ্ঞাপন</span></div> : <Link to="/admin" className="border border-dashed border-line bg-off h-[64px] sm:h-[84px] md:h-[96px] px-3 text-center flex items-center justify-center gap-2 text-xs text-mute hover:border-red hover:text-red transition-colors"><Fi n="megaphone" /><span>বিজ্ঞাপনের স্থান — অ্যাডমিন থেকে ছবি যোগ করুন</span></Link>
+  const adBox = site === undefined
+    ? <div className="shimmer border border-line h-[64px] sm:h-[84px] md:h-[96px]" aria-label="বিজ্ঞাপন লোড হচ্ছে" />
+    : site?.ad_image
+      ? <div className="relative border border-line bg-off overflow-hidden h-[64px] sm:h-[84px] md:h-[96px]">
+          {!adLoaded && <div className="shimmer absolute inset-0" />}
+          <img ref={adRef} src={site.ad_image} alt="বিজ্ঞাপন" fetchPriority="high" decoding="async" onLoad={() => setAdLoaded(true)} onError={() => setAdLoaded(true)} className={'w-full h-full object-cover transition-opacity duration-300 ' + (adLoaded ? 'opacity-100' : 'opacity-0')} />
+          <span className="absolute top-1 right-1 bg-white/85 text-[10px] text-mute px-1.5 py-0.5 leading-none">বিজ্ঞাপন</span>
+        </div>
+      : <Link to="/admin" className="border border-dashed border-line bg-off h-[64px] sm:h-[84px] md:h-[96px] px-3 text-center flex items-center justify-center gap-2 text-xs text-mute hover:border-red hover:text-red transition-colors"><Fi n="megaphone" /><span>বিজ্ঞাপনের স্থান — অ্যাডমিন থেকে ছবি যোগ করুন</span></Link>
   return <div>
     <header className="max-w-6xl mx-auto px-4">
       <div className="flex flex-wrap justify-between items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-mute py-2 border-b border-line"><span className="inline-flex items-center gap-1.5"><Fi n="calendar-day" />{d}</span><Link to="/admin" className="hover:text-red inline-flex items-center gap-1.5"><Fi n="user-lock" />প্রশাসক প্রবেশ</Link></div>
@@ -38,9 +60,9 @@ function Layout() {
   </div>
 }
 export default function App() {
-  return <BrowserRouter><Toasts /><Routes>
+  return <BrowserRouter><Toasts /><Suspense fallback={<div className="max-w-6xl mx-auto p-8"><div className="shimmer h-8 w-48 mb-4" /><div className="shimmer h-40 w-full" /></div>}><Routes>
     <Route element={<Layout />}><Route index element={<Home />} /><Route path="dinolipi" element={<Journal />} /><Route path="dinolipi/:slug" element={<Article />} />
       <Route path="manush" element={<People />} /><Route path="manush/:slug" element={<Person />} /><Route path="smriti" element={<Memories />} /><Route path="smriti/:slug" element={<Memory />} />
       <Route path="search" element={<Search />} /><Route path="about" element={<About />} /><Route path="*" element={<NotFound />} /></Route>
-    <Route path="admin/login" element={<Login />} /><Route path="admin" element={<Admin />} /></Routes></BrowserRouter>
+    <Route path="admin/login" element={<Login />} /><Route path="admin" element={<Admin />} /></Routes></Suspense></BrowserRouter>
 }

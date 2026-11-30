@@ -44,6 +44,13 @@ const auth = (req, res, next) => { try { req.u = jwt.verify((req.headers.authori
 api.get('/auth/me', auth, wrap(async (req, res) => { const u = await User.findById(req.u.id).lean(); u ? res.json({ email: u.email, role: u.role }) : res.status(401).json({ error: 'অনুমতি নেই' }) }))
 
 // ---- সর্বজনীন (শুধু public/published ডেটা)
+api.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/admin') && !req.path.startsWith('/auth')) {
+        res.set('Cache-Control', 'public, max-age=5, s-maxage=30, stale-while-revalidate=120')
+    }
+    next()
+})
+api.get('/site', wrap(async (req, res) => { const d = await About.findOne().select('subheading ad_image ad_link').lean(); res.json(d ? out(d) : {}) }))
 api.get('/categories', wrap(async (q, r) => r.json((await Cat.find({ type: 'journal' }).sort('name').lean()).map(out))))
 api.get('/journal', wrap(async (req, res) => {
     const q = Q(req, 'q'), cat = Q(req, 'cat'), ex = Q(req, 'exclude'), yr = Q(req, 'year'), f = { ...PJ }
