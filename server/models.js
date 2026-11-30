@@ -12,3 +12,4 @@ export const Person=mongoose.model('Person',new mongoose.Schema({name:{type:Stri
 export const Memory=mongoose.model('Memory',new mongoose.Schema({title:{type:String,required:true},slug:{type:String,unique:true,required:true},excerpt:String,description:String,byline:String,photo_credit:String,event_date:Date,...vis,
  gallery:G,people:[{type:O,ref:'Person'}]},opt).index({event_date:-1}))
 export const About=mongoose.model('About',new mongoose.Schema({name:String,tagline:String,photo:String,location:String,email:String,bio:String,subheading:String,ad_image:String,ad_link:String},opt))
+export const Upload=mongoose.model('Upload',new mongoose.Schema({data:{type:Buffer,required:true},type:{type:String,required:true}},opt))

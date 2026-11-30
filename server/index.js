@@ -8,13 +8,20 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import path from 'path'
 import fs from 'fs'
-import crypto from 'crypto'
 import {fileURLToPath} from 'url'
-import {User,Cat,Journal,Person,Memory,About} from './models.js'
+import {User,Cat,Journal,Person,Memory,About,Upload} from './models.js'
 const __d=path.dirname(fileURLToPath(import.meta.url))
-const{MONGODB_URI,JWT_SECRET,PORT=5000}=process.env
-if(!MONGODB_URI||!JWT_SECRET){console.error('.env-এ MONGODB_URI ও JWT_SECRET দিন');process.exit(1)}
-const UP=process.env.UPLOAD_DIR||path.join(__d,'uploads');fs.mkdirSync(UP,{recursive:true})
+const{MONGODB_URI,JWT_SECRET,PORT=5000,VERCEL}=process.env
+if(!VERCEL&&(!MONGODB_URI||!JWT_SECRET)){console.error('.env-এ MONGODB_URI ও JWT_SECRET দিন');process.exit(1)}
+const UP=process.env.UPLOAD_DIR||path.join(__d,'uploads')
+if(!VERCEL)fs.mkdirSync(UP,{recursive:true})
+let conn=null
+export async function connectDB(){
+ if(mongoose.connection.readyState===1)return
+ if(!MONGODB_URI||!JWT_SECRET)throw new Error('MONGODB_URI ও JWT_SECRET সেট করুন')
+ if(!conn)conn=mongoose.connect(MONGODB_URI).catch(e=>{conn=null;throw e})
+ await conn
+}
 const PJ={visibility:'public',status:'published'},PV={visibility:'public'}
 const Q=(r,k)=>typeof r.query[k]==='string'?r.query[k]:''
 const rx=q=>new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')
@@ -75,9 +82,10 @@ api.get('/admin/stats',wrap(async(req,res)=>{const n=(m)=>m.aggregate([{$group:{
 api.get('/admin/recent',wrap(async(q,r)=>r.json((await Journal.find().select('title updated_at').sort('-updated_at').limit(5).lean()).map(out))))
 api.put('/admin/about',wrap(async(req,res)=>{const u={};for(const k of['name','tagline','photo','location','email','bio','subheading','ad_image','ad_link'])if(req.body&&k in req.body)u[k]=req.body[k]
  const d=await About.findOneAndUpdate({},{$set:u},{upsert:true,new:true}).lean();res.json(out(d))}))
-const upl=multer({storage:multer.diskStorage({destination:UP,filename:(q,f,cb)=>cb(null,Date.now()+'-'+crypto.randomBytes(4).toString('hex')+path.extname(f.originalname).toLowerCase().replace(/[^.\w]/g,''))}),
- limits:{fileSize:8*1024*1024},fileFilter:(q,f,cb)=>cb(null,/^image\/(jpeg|png|webp|gif)$/.test(f.mimetype))})
-api.post('/admin/upload',upl.single('file'),(req,res)=>req.file?res.json({url:'/uploads/'+req.file.filename}):res.status(400).json({error:'শুধু ছবি (সর্বোচ্চ ৮ MB) আপলোড করা যাবে'}))
+const upl=multer({storage:multer.memoryStorage(),
+ limits:{fileSize:4*1024*1024},fileFilter:(q,f,cb)=>cb(null,/^image\/(jpeg|png|webp|gif)$/.test(f.mimetype))})
+api.post('/admin/upload',upl.single('file'),wrap(async(req,res)=>{if(!req.file)return res.status(400).json({error:'শুধু ছবি (সর্বোচ্চ ৪ MB) আপলোড করা যাবে'})
+ const doc=await Upload.create({data:req.file.buffer,type:req.file.mimetype});res.json({url:'/uploads/'+doc._id})}))
 const body=(t,b)=>{const{_p,_g,id,_id,created_at,updated_at,__v,...r}=b;if(t!=='categories'){if(Array.isArray(_p))r.people=_p;if(Array.isArray(_g))r.gallery=_g.map(u=>({image_url:u}))};return r}
 const mdl=(req,res,next)=>{req.m=M[req.params.t];req.m?next():res.status(404).end()}
 api.get('/admin/:t',mdl,wrap(async(req,res)=>res.json((await req.m.find().select('-content -biography -gallery').sort('-created_at').lean()).map(out))))
@@ -87,9 +95,15 @@ api.post('/admin/:t',mdl,wrap(async(req,res)=>res.json(out((await req.m.create(b
 api.put('/admin/:t/:id',mdl,wrap(async(req,res)=>{if(!mongoose.isValidObjectId(req.params.id))return res.status(404).end();const d=await req.m.findByIdAndUpdate(req.params.id,body(req.params.t,req.body),{new:true,runValidators:true}).lean();d?res.json(out(d)):res.status(404).end()}))
 api.delete('/admin/:t/:id',mdl,wrap(async(req,res)=>{if(!mongoose.isValidObjectId(req.params.id))return res.status(404).end();const d=await req.m.findByIdAndDelete(req.params.id);d?res.json({ok:true}):res.status(404).end()}))
 
-const app=express();app.disable('x-powered-by');app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],imgSrc:["'self'","data:","https:","http:"],styleSrc:["'self'","'unsafe-inline'"],scriptSrc:["'self'"],upgradeInsecureRequests:null}}}));app.use(express.json({limit:'1mb'}))
+const app=express();app.set('trust proxy',1);app.disable('x-powered-by');app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'},contentSecurityPolicy:{directives:{defaultSrc:["'self'"],imgSrc:["'self'","data:","https:","http:"],styleSrc:["'self'","'unsafe-inline'"],scriptSrc:["'self'"],upgradeInsecureRequests:null}}}));app.use(express.json({limit:'1mb'}))
+app.use((req,res,next)=>connectDB().then(()=>next()).catch(next))
 app.use('/api',api);app.use('/api',(q,r)=>r.status(404).end())
-app.use('/uploads',express.static(UP,{maxAge:'7d'}));app.use(express.static(path.join(__d,'../dist')))
-app.get('*',(q,r)=>r.sendFile(path.join(__d,'../dist/index.html')))
+app.get('/uploads/:id',wrap(async(req,res,next)=>{if(!mongoose.isValidObjectId(req.params.id))return next()
+ const d=await Upload.findById(req.params.id).lean();if(!d)return next()
+ const buf=Buffer.isBuffer(d.data)?d.data:Buffer.from(d.data.buffer||d.data)
+ res.set('Content-Type',d.type||'image/webp').set('Cache-Control','public, max-age=31536000, immutable').send(buf)}))
+if(!VERCEL){app.use('/uploads',express.static(UP,{maxAge:'7d'}));app.use(express.static(path.join(__d,'../dist')))
+ app.get('*',(q,r)=>r.sendFile(path.join(__d,'../dist/index.html')))}
 app.use((e,req,res,next)=>res.status(e.code===11000?409:400).json({error:e.code===11000?'এই স্লাগ আগে থেকেই আছে':e.message}))
-await mongoose.connect(MONGODB_URI);app.listen(PORT,()=>console.log('চালু: http://localhost:'+PORT))
+if(!VERCEL){await connectDB();app.listen(PORT,()=>console.log('চালু: http://localhost:'+PORT))}
+export default app
