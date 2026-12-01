@@ -49,7 +49,7 @@ export const cl = (s: string) => s.replace(/[,()%*]/g, ' ').trim()
 export const slugify = (s: string) => (s.trim().replace(/\s+/g, '-').replace(/[^\p{L}\p{M}\p{N}-]/gu, '').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'x') + '-' + Date.now().toString(36)
 
 async function toWebp(file: File, max = 1200, quality = 0.82): Promise<File> {
-    if (!file.type.startsWith('image/') || file.type === 'image/gif') return file
+    if (!file.type.startsWith('image/') || file.type === 'image/gif' || /icon/i.test(file.type) || /\.ico$/i.test(file.name)) return file
     try {
         const url = URL.createObjectURL(file)
         const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })

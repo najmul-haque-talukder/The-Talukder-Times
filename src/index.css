@@ -65,14 +65,42 @@ body {
     break-after: avoid
 }
 
-.news-cols h1 { font-size: 1.35rem }
-.news-cols h2 { font-size: 1.22rem }
-.news-cols h3 { font-size: 1.12rem }
-.news-cols h4 { font-size: 1.04rem }
-.prose-bn strong { font-weight: 700; color: #111 }
-.prose-bn em { font-style: italic }
-.prose-bn u { text-decoration: underline; text-underline-offset: 3px }
-.prose-bn mark { background: #fef08a; color: #111; padding: 0 .2rem; border-radius: 2px }
+.news-cols h1 {
+    font-size: 1.35rem
+}
+
+.news-cols h2 {
+    font-size: 1.22rem
+}
+
+.news-cols h3 {
+    font-size: 1.12rem
+}
+
+.news-cols h4 {
+    font-size: 1.04rem
+}
+
+.prose-bn strong {
+    font-weight: 700;
+    color: #111
+}
+
+.prose-bn em {
+    font-style: italic
+}
+
+.prose-bn u {
+    text-decoration: underline;
+    text-underline-offset: 3px
+}
+
+.prose-bn mark {
+    background: #fef08a;
+    color: #111;
+    padding: 0 .2rem;
+    border-radius: 2px
+}
 
 .news-cols figure {
     break-inside: avoid;
@@ -148,8 +176,13 @@ body {
 }
 
 @keyframes shimmerSweep {
-    0% { background-position: 200% 0 }
-    100% { background-position: -200% 0 }
+    0% {
+        background-position: 200% 0
+    }
+
+    100% {
+        background-position: -200% 0
+    }
 }
 
 .shimmer {

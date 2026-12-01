@@ -113,10 +113,11 @@ function HtmlEditor({ val, onChange, rows = 14, placeholder }: { val: string; on
       <button type="button" className="btn2 text-xs underline" title="আন্ডারলাইন (__লেখা__)" onClick={() => wrapSel('__', '__', 'দাগ দেওয়া লেখা')}>U</button>
       <button type="button" className="btn2 text-xs bg-[#fef08a]" title="মার্ক (==লেখা==)" onClick={() => wrapSel('==', '==', 'চিহ্নিত লেখা')}>Mark</button>
       <button type="button" className="btn2 inline-flex items-center gap-1 text-xs" onClick={addSub}><Fi n="plus" />শিরোনাম (###)</button>
+      <button type="button" className="btn2 inline-flex items-center gap-1 text-xs border-red text-red" title="লেখার মাঝখানে বিজ্ঞাপন বসান" onClick={() => insert('\n[[AD]]\n')}><Fi n="megaphone" />বিজ্ঞাপন বসান</button>
       <button type="button" className="btn2 inline-flex items-center gap-1.5 text-xs" onClick={() => setPv(!pv)}><Fi n={pv ? 'eye-crossed' : 'eye'} />{pv ? 'সম্পাদনায় ফিরুন' : 'প্রিভিউ'}</button>
     </div>
-    <p className="text-xs text-mute mt-1">ফরম্যাটিং: <code>**বোল্ড**</code> • <code>*ইটালিক*</code> • <code>__আন্ডারলাইন__</code> • <code>==মার্ক==</code> • লাইনের শুরুতে <code>### শিরোনাম</code> (সব ছবি স্বয়ংক্রিয়ভাবে WebP হবে)</p>
-    {pv && <div className="prose-bn news-cols sm:columns-2 gap-6 border border-line p-4 mt-2 bg-white" dangerouslySetInnerHTML={{ __html: renderRichText(val) }} />}
+    <p className="text-xs text-mute mt-1">ফরম্যাটিং: <code>**বোল্ড**</code> • <code>*ইটালিক*</code> • <code>__আন্ডারলাইন__</code> • <code>==মার্ক==</code> • <code>### শিরোনাম</code> • <code>[[AD]]</code> মাঝখানে বিজ্ঞাপন</p>
+    {pv && <div className="prose-bn news-cols sm:columns-2 gap-6 border border-line p-4 mt-2 bg-white" dangerouslySetInnerHTML={{ __html: renderRichText(val).replace(/\[\[(?:AD|বিজ্ঞাপন)\]\]/gi, '<div style="column-span:all;margin:1rem 0;padding:.75rem;border:1px dashed #D71920;background:#fff5f5;color:#D71920;text-align:center;font-size:.85rem;">[ এখানে বিজ্ঞাপন দেখাবে ]</div>') }} />}
   </div>
 }
 
@@ -139,7 +140,7 @@ function AboutEditor() {
     <div className="flex gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/about" target="_blank"><Fi n="eye" />পাতা দেখুন</Link></div></form>
 }
 
-function AdPositionPreview({ image, pos, onChange }: { image: string; pos: number; onChange: (p: number) => void }) {
+function AdPositionPreview({ image, pos, onChange, heightClass = 'h-[64px] sm:h-[84px] md:h-[96px]' }: { image: string; pos: number; onChange: (p: number) => void; heightClass?: string }) {
   const drag = useRef<{ y: number; p: number } | null>(null)
   const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)))
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -159,7 +160,7 @@ function AdPositionPreview({ image, pos, onChange }: { image: string; pos: numbe
       onPointerUp={onUp}
       onPointerCancel={onUp}
       title="উপর-নিচ টেনে ছবি সেট করুন"
-      className="relative border border-line bg-white overflow-hidden h-[64px] sm:h-[84px] md:h-[96px] max-w-[500px] select-none touch-none cursor-ns-resize"
+      className={`relative border border-line bg-white overflow-hidden ${heightClass} max-w-[500px] select-none touch-none cursor-ns-resize`}
     >
       <img src={image} alt="বিজ্ঞাপন প্রিভিউ" draggable={false} style={{ objectPosition: `50% ${pos}%` }} className="w-full h-full object-cover pointer-events-none" />
       <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5 pointer-events-none">উপর-নিচ টেনে সেট করুন ({pos.toLocaleString('bn-BD')}%)</span>
@@ -175,115 +176,194 @@ function AdPositionPreview({ image, pos, onChange }: { image: string; pos: numbe
   </div>
 }
 
-function AdEditor() {
-  const [f, setF] = useState<any>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    api('/about').then(d => {
-      const x = d || {}
-      const raw = Array.isArray(x.ads) && x.ads.length ? x.ads : (x.ad_image ? [{ image: x.ad_image, link: x.ad_link || '', pos: 50 }] : [])
-      const ads = raw.map((a: any) => ({ image: a.image || '', link: a.link || '', pos: typeof a.pos === 'number' ? a.pos : 50 }))
-      setF({ ...x, logo_mode: x.logo_mode || 'beside', ads })
-    }).catch(() => setF({ logo_mode: 'beside', ads: [] }))
-  }, [])
-  if (!f) return <p>লোড হচ্ছে…</p>
-  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
-  const ads: { image: string; link: string; pos: number }[] = f.ads || []
-  const setAd = (i: number, patch: any) => set('ads', ads.map((a, j) => j === i ? { ...a, ...patch } : a))
+type AdItem = { image: string; link: string; pos: number }
+function AdListEditor({
+  title, desc, emptyText, list, onChange, busy, setBusy, heightClass
+}: {
+  title: string; desc: string; emptyText: string; list: AdItem[]; onChange: (next: AdItem[]) => void; busy: boolean; setBusy: (b: boolean) => void; heightClass?: string
+}) {
+  const setAd = (i: number, patch: any) => onChange(list.map((a, j) => j === i ? { ...a, ...patch } : a))
   const moveAd = (i: number, dir: number) => {
-    const j = i + dir; if (j < 0 || j >= ads.length) return
-    const next = [...ads];[next[i], next[j]] = [next[j], next[i]]; set('ads', next)
+    const j = i + dir; if (j < 0 || j >= list.length) return
+    const next = [...list];[next[i], next[j]] = [next[j], next[i]]; onChange(next)
   }
-  const delAd = (i: number) => set('ads', ads.filter((_, j) => j !== i))
-
-  const uplLogo = async (el: HTMLInputElement) => {
-    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
-    setBusy(true)
-    try { set('logo', await up(fs[0], { max: 600, quality: 0.9 })); toast('লোগো আপলোড হয়েছে') }
-    catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
-    finally { setBusy(false) }
-  }
-  const uplAdOne = async (el: HTMLInputElement, i: number) => {
+  const delAd = (i: number) => onChange(list.filter((_, j) => j !== i))
+  const uplOne = async (el: HTMLInputElement, i: number) => {
     const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
     setBusy(true)
     try { setAd(i, { image: await up(fs[0], { max: 1000, quality: 0.85 }) }); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে — নিচে উপর-নিচ সেট করুন') }
     catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
     finally { setBusy(false) }
   }
-  const uplAdsMany = async (el: HTMLInputElement) => {
+  const uplMany = async (el: HTMLInputElement) => {
     const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
     setBusy(true)
     try {
       const urls = await Promise.all(fs.map(file => up(file, { max: 1000, quality: 0.85 })))
-      set('ads', [...ads, ...urls.map(image => ({ image, link: '', pos: 50 }))])
+      onChange([...list, ...urls.map(image => ({ image, link: '', pos: 50 }))])
       toast(`${urls.length.toLocaleString('bn-BD')}টি বিজ্ঞাপন যোগ হয়েছে`)
     } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
     finally { setBusy(false) }
   }
+  return <div className="border border-line p-4 space-y-4 bg-white">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 className="font-bold text-lg">{title}</h3>
+        <p className="text-xs text-mute">{desc}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <label className="btn text-sm inline-flex items-center gap-1.5 cursor-pointer"><Fi n="plus" />{busy ? 'আপলোড হচ্ছে…' : 'একসাথে একাধিক ছবি যোগ'}<input type="file" multiple accept="image/*" disabled={busy} className="hidden" onChange={e => uplMany(e.target)} /></label>
+        <button type="button" className="btn2 text-sm inline-flex items-center gap-1.5" onClick={() => onChange([...list, { image: '', link: '', pos: 50 }])}><Fi n="plus" />খালি স্লট</button>
+      </div>
+    </div>
+
+    {!list.length && <p className="text-sm text-mute py-4 text-center border border-dashed border-line">{emptyText}</p>}
+
+    <div className="space-y-3">
+      {list.map((ad, i) => <div key={i} className="border border-line p-3 bg-off/40 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-bold text-sm">বিজ্ঞাপন #{(i + 1).toLocaleString('bn-BD')}</span>
+          <span className="flex items-center gap-2 text-sm">
+            <button type="button" disabled={i === 0} aria-label="উপরে নিন" onClick={() => moveAd(i, -1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-up" /></button>
+            <button type="button" disabled={i === list.length - 1} aria-label="নিচে নিন" onClick={() => moveAd(i, 1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-down" /></button>
+            <button type="button" onClick={() => delAd(i)} className="text-red inline-flex items-center gap-1 text-xs"><Fi n="trash" />সরান</button>
+          </span>
+        </div>
+        <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-xs" onChange={e => uplOne(e.target, i)} />
+        {ad.image && <AdPositionPreview image={ad.image} pos={ad.pos ?? 50} onChange={pos => setAd(i, { pos })} heightClass={heightClass} />}
+        <input className="inp text-sm" type="url" value={ad.link || ''} onChange={e => setAd(i, { link: e.target.value })} placeholder="বিজ্ঞাপনের লিংক (ঐচ্ছিক — https://example.com)" />
+      </div>)}
+    </div>
+  </div>
+}
+
+const normAdsInput = (raw: any[], fbImg?: string, fbLink?: string): AdItem[] => {
+  const src = Array.isArray(raw) && raw.length ? raw : (fbImg ? [{ image: fbImg, link: fbLink || '', pos: 50 }] : [])
+  return src.map((a: any) => ({ image: a.image || '', link: a.link || '', pos: typeof a.pos === 'number' ? a.pos : 50 }))
+}
+
+function AdEditor() {
+  const [f, setF] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api('/about').then(d => {
+      const x = d || {}
+      setF({
+        ...x,
+        logo_mode: x.logo_mode || 'beside',
+        ads: normAdsInput(x.ads, x.ad_image, x.ad_link),
+        inline_ads: normAdsInput(x.inline_ads),
+        auto_inline_ad: Boolean(x.auto_inline_ad)
+      })
+    }).catch(() => setF({ logo_mode: 'beside', ads: [], inline_ads: [], auto_inline_ad: false }))
+  }, [])
+  if (!f) return <p>লোড হচ্ছে…</p>
+  const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
+
+  const uplFile = async (el: HTMLInputElement, key: string, opts: { max: number; quality: number }, msg: string) => {
+    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
+    setBusy(true)
+    try { set(key, await up(fs[0], opts)); toast(msg) }
+    catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
+    finally { setBusy(false) }
+  }
+  const cleanList = (arr: AdItem[]) => (arr || []).filter(a => a.image?.trim()).map(a => ({ image: a.image.trim(), link: (a.link || '').trim(), pos: typeof a.pos === 'number' ? a.pos : 50 }))
+
   const save = async (e: any) => {
     e.preventDefault()
-    const clean = ads.filter(a => a.image?.trim()).map(a => ({ image: a.image.trim(), link: (a.link || '').trim(), pos: typeof a.pos === 'number' ? a.pos : 50 }))
-    const body = { subheading: f.subheading || '', logo: f.logo || '', logo_mode: f.logo_mode || 'beside', ads: clean }
+    const cleanAds = cleanList(f.ads)
+    const cleanInline = cleanList(f.inline_ads)
+    const body = {
+      subheading: f.subheading || '',
+      logo: f.logo || '',
+      logo_mode: f.logo_mode || 'beside',
+      favicon: f.favicon || '',
+      ads: cleanAds,
+      inline_ads: cleanInline,
+      auto_inline_ad: Boolean(f.auto_inline_ad)
+    }
     try {
       const saved = await api('/admin/about', { method: 'PUT', body })
       clearPubCache()
-      const siteVal = { subheading: saved.subheading || '', logo: saved.logo || '', logo_mode: saved.logo_mode || 'beside', ad_image: saved.ad_image || '', ad_link: saved.ad_link || '', ads: saved.ads || clean }
+      const siteVal = {
+        subheading: saved.subheading || '',
+        logo: saved.logo || '',
+        logo_mode: saved.logo_mode || 'beside',
+        favicon: saved.favicon || '',
+        ad_image: saved.ad_image || '',
+        ad_link: saved.ad_link || '',
+        ads: saved.ads || cleanAds,
+        inline_ads: saved.inline_ads || cleanInline,
+        auto_inline_ad: Boolean(saved.auto_inline_ad)
+      }
       primeCache('/site', siteVal)
       try { localStorage.setItem('tt_site', JSON.stringify(siteVal)) } catch { }
       window.dispatchEvent(new Event('site-updated'))
-      toast('লোগো, হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে')
+      toast('লোগো, ফ্যাভিকন ও বিজ্ঞাপন হালনাগাদ হয়েছে')
     } catch (er: any) { toast('ত্রুটি: ' + er.message) }
   }
   return <form onSubmit={save} className="max-w-3xl space-y-6">
     <div>
-      <h2 className="text-2xl font-bold">সাইটের লোগো, উপ-শিরোনাম ও বিজ্ঞাপন</h2>
-      <p className="text-sm text-mute">লোগো, শিরোনামের নিচের উপ-শিরোনাম এবং ডান পাশে ফ্যাড ইন-আউট বিজ্ঞাপন স্লাইড এখান থেকে নিয়ন্ত্রণ করুন।</p>
+      <h2 className="text-2xl font-bold">লোগো, ফ্যাভিকন, উপ-শিরোনাম ও বিজ্ঞাপন</h2>
+      <p className="text-sm text-mute">সাইটের লোগো, ব্রাউজার ট্যাব আইকন (ফ্যাভিকন), হেডার বিজ্ঞাপন এবং লেখার মাঝের বিজ্ঞাপন এখান থেকে নিয়ন্ত্রণ করুন।</p>
     </div>
 
-    <div className="border border-line p-4 space-y-3 bg-white">
-      <h3 className="font-bold text-lg">সাইটের লোগো</h3>
-      <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-sm" onChange={e => uplLogo(e.target)} />
-      {f.logo && <div className="space-y-3 pt-1">
-        <div className="inline-block border border-line bg-off p-3"><img src={f.logo} alt="লোগো প্রিভিউ" className="h-20 w-auto object-contain" /></div>
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode !== 'replace'} onChange={() => set('logo_mode', 'beside')} />শিরোনামের পাশে দেখাবে</label>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode === 'replace'} onChange={() => set('logo_mode', 'replace')} />শুধু লোগো দেখাবে (শিরোনামের বদলে)</label>
-        </div>
-        <button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('logo', '')}><Fi n="trash" />লোগো সরান</button>
-      </div>}
+    <div className="grid md:grid-cols-2 gap-4">
+      <div className="border border-line p-4 space-y-3 bg-white">
+        <h3 className="font-bold text-lg">সাইটের লোগো</h3>
+        <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-sm" onChange={e => uplFile(e.target, 'logo', { max: 600, quality: 0.9 }, 'লোগো আপলোড হয়েছে')} />
+        {f.logo && <div className="space-y-3 pt-1">
+          <div className="inline-block border border-line bg-off p-3"><img src={f.logo} alt="লোগো প্রিভিউ" className="h-16 w-auto object-contain" /></div>
+          <div className="flex flex-col gap-1.5 text-sm">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode !== 'replace'} onChange={() => set('logo_mode', 'beside')} />শিরোনামের পাশে দেখাবে</label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode === 'replace'} onChange={() => set('logo_mode', 'replace')} />শুধু লোগো দেখাবে (শিরোনামের বদলে)</label>
+          </div>
+          <button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('logo', '')}><Fi n="trash" />লোগো সরান</button>
+        </div>}
+      </div>
+
+      <div className="border border-line p-4 space-y-3 bg-white">
+        <h3 className="font-bold text-lg">ফ্যাভিকন (ট্যাব আইকন)</h3>
+        <p className="text-xs text-mute">বর্গাকার PNG/WebP বা ICO (যেমন ৬৪×৬৪ বা ১২৮×১২৮)। না দিলে লোগোই ফ্যাভিকন হিসেবে ব্যবহৃত হবে।</p>
+        <input type="file" accept="image/*,.ico" disabled={busy} className="block w-full max-w-full text-sm" onChange={e => uplFile(e.target, 'favicon', { max: 256, quality: 0.92 }, 'ফ্যাভিকন আপলোড হয়েছে')} />
+        {f.favicon && <div className="space-y-2 pt-1">
+          <div className="inline-flex items-center gap-2 border border-line bg-off px-3 py-1.5 rounded-t text-xs">
+            <img src={f.favicon} alt="ফ্যাভিকন প্রিভিউ" className="h-5 w-5 object-contain" />
+            <span>দ্য তালুকদার টাইমস</span>
+          </div>
+          <div><button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('favicon', '')}><Fi n="trash" />ফ্যাভিকন সরান</button></div>
+        </div>}
+      </div>
     </div>
 
     <label className="block"><span className="text-mute text-sm">সাইটের উপ-শিরোনাম (বাম পাশে দেখাবে)</span><input className="inp" value={f.subheading || ''} onChange={e => set('subheading', e.target.value)} placeholder="আমার জীবন, আমার গল্প, আমার স্মৃতি" /></label>
 
-    <div className="border border-line p-4 space-y-4 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-bold text-lg">বিজ্ঞাপন স্লাইডার (৩-৪টি বা তার বেশি — Fade In-Out)</h3>
-          <p className="text-xs text-mute">প্রস্তাবিত মাপ ~৫০০×৯৬। ছবি আপলোডের পর প্রিভিউ বক্সে টেনে বা স্লাইডার দিয়ে উপর-নিচ অবস্থান ঠিক করুন।</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <label className="btn text-sm inline-flex items-center gap-1.5 cursor-pointer"><Fi n="plus" />{busy ? 'আপলোড হচ্ছে…' : 'একসাথে একাধিক ছবি যোগ'}<input type="file" multiple accept="image/*" disabled={busy} className="hidden" onChange={e => uplAdsMany(e.target)} /></label>
-          <button type="button" className="btn2 text-sm inline-flex items-center gap-1.5" onClick={() => set('ads', [...ads, { image: '', link: '', pos: 50 }])}><Fi n="plus" />খালি স্লট</button>
-        </div>
-      </div>
+    <AdListEditor
+      title="হেডার বিজ্ঞাপন স্লাইডার (৩-৪টি বা তার বেশি — Fade In-Out)"
+      desc="প্রস্তাবিত মাপ ~৫০০×৯৬। ছবি আপলোডের পর প্রিভিউ বক্সে টেনে বা স্লাইডার দিয়ে উপর-নিচ অবস্থান ঠিক করুন।"
+      emptyText="এখনো কোনো হেডার বিজ্ঞাপন যোগ করা হয়নি। উপরের বাটন থেকে ৩-৪টি বা তার বেশি ছবি যোগ করুন।"
+      list={f.ads || []}
+      onChange={v => set('ads', v)}
+      busy={busy}
+      setBusy={setBusy}
+    />
 
-      {!ads.length && <p className="text-sm text-mute py-4 text-center border border-dashed border-line">এখনো কোনো বিজ্ঞাপন যোগ করা হয়নি। উপরের বাটন থেকে ৩-৪টি বা তার বেশি ছবি যোগ করুন।</p>}
+    <div className="space-y-3">
+      <label className="flex items-center gap-2 border border-line bg-white p-3 cursor-pointer text-sm">
+        <input type="checkbox" checked={Boolean(f.auto_inline_ad)} onChange={e => set('auto_inline_ad', e.target.checked)} />
+        <span><strong>সব লেখার মাঝখানে স্বয়ংক্রিয়ভাবে বিজ্ঞাপন দেখাবে</strong> (ম্যানুয়ালি বসাতে চাইলে লেখার এডিটরে “বিজ্ঞাপন বসান” বাটন চাপুন)</span>
+      </label>
 
-      <div className="space-y-3">
-        {ads.map((ad, i) => <div key={i} className="border border-line p-3 bg-off/40 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-sm">বিজ্ঞাপন #{(i + 1).toLocaleString('bn-BD')}</span>
-            <span className="flex items-center gap-2 text-sm">
-              <button type="button" disabled={i === 0} aria-label="উপরে নিন" onClick={() => moveAd(i, -1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-up" /></button>
-              <button type="button" disabled={i === ads.length - 1} aria-label="নিচে নিন" onClick={() => moveAd(i, 1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-down" /></button>
-              <button type="button" onClick={() => delAd(i)} className="text-red inline-flex items-center gap-1 text-xs"><Fi n="trash" />সরান</button>
-            </span>
-          </div>
-          <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-xs" onChange={e => uplAdOne(e.target, i)} />
-          {ad.image && <AdPositionPreview image={ad.image} pos={ad.pos ?? 50} onChange={pos => setAd(i, { pos })} />}
-          <input className="inp text-sm" type="url" value={ad.link || ''} onChange={e => setAd(i, { link: e.target.value })} placeholder="বিজ্ঞাপনের লিংক (ঐচ্ছিক — https://example.com)" />
-        </div>)}
-      </div>
+      <AdListEditor
+        title="লেখার মাঝখানের বিজ্ঞাপন (In-Article Ads — ঐচ্ছিক)"
+        desc="দিনলিপি, মানুষ বা স্মৃতির লেখার মাঝে [[AD]] বসালে বা স্বয়ংক্রিয় মোড চালু থাকলে এগুলো Fade In-Out হয়ে দেখাবে। খালি রাখলে হেডারের বিজ্ঞাপনগুলোই ব্যবহার হবে।"
+        emptyText="আলাদা লেখার মাঝখানের বিজ্ঞাপন যোগ করা হয়নি (হেডারের বিজ্ঞাপনগুলোই লেখার মাঝখানে দেখাবে)।"
+        list={f.inline_ads || []}
+        onChange={v => set('inline_ads', v)}
+        busy={busy}
+        setBusy={setBusy}
+        heightClass="h-[78px] sm:h-[104px] md:h-[120px]"
+      />
     </div>
 
     <div className="flex gap-3"><button disabled={busy} className="btn inline-flex items-center gap-1.5 disabled:opacity-60"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/" target="_blank"><Fi n="globe" />সাইট দেখুন</Link></div>

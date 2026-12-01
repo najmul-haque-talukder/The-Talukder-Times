@@ -1,6 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useEffect, useRef, useState } from 'react'
-import { api, useQ, dt, L, cl, Fi, toast, renderRichText, prefetch, primeCache, peekCache } from './lib'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { api, useQ, dt, L, cl, Fi, toast, renderRichText, prefetch, primeCache } from './lib'
+import { InlineAdBanner, readSiteCache } from './Ads'
 const REL = ['বন্ধু', 'সহপাঠী', 'সহকর্মী', 'শিক্ষক', 'পরিচিত', 'আত্মীয়', 'অন্যান্য']
 function FadeImg({ s, c = '', alt = '', eager = false }: any) {
   const [ok, setOk] = useState(false)
@@ -109,11 +110,35 @@ export function People() {
     {rows === undefined ? <Sk /> : !rows.length ? <Empty m="কাউকে পাওয়া যায়নি।" /> : <Grid c="md:grid-cols-3 lg:grid-cols-4">{rows.map((p: any) => <PCard key={p.id} p={p} />)}</Grid>}</div>
 }
 
+function splitBodySegments(rawBody: string, autoInline: boolean) {
+  if (!rawBody) return []
+  const marker = /\n?\[\[(?:AD|বিজ্ঞাপন)\]\]\n?/gi
+  if (marker.test(rawBody)) {
+    return rawBody.split(marker).map(s => s.trim())
+  }
+  if (autoInline) {
+    const paras = rawBody.trim().split(/\n\s*\n/)
+    if (paras.length >= 3) {
+      const mid = Math.floor(paras.length / 2)
+      return [paras.slice(0, mid).join('\n\n'), paras.slice(mid).join('\n\n')]
+    }
+  }
+  return [rawBody]
+}
+
 function BroadsheetCard({
-  sheetRef, desktop, badge, dateText, headline, subtitle, quote, byline, cleanBody, image,
+  sheetRef, desktop, badge, dateText, headline, subtitle, quote, byline, rawBody, image,
   captionTitle, captionSub, captionMeta, footerLabel
 }: any) {
-  const site = peekCache('/site')
+  const [site, setSite] = useState<any>(() => readSiteCache())
+  useEffect(() => {
+    const sync = () => { const c = readSiteCache(); if (c) setSite(c) }
+    window.addEventListener('site-primed', sync)
+    window.addEventListener('site-updated', sync)
+    return () => { window.removeEventListener('site-primed', sync); window.removeEventListener('site-updated', sync) }
+  }, [])
+  const segments = splitBodySegments(rawBody || '', Boolean(site?.auto_inline_ad))
+  const colCls = 'prose-bn news-cols !text-[0.98rem] !leading-[1.85] text-justify gap-7 ' + (desktop ? 'columns-3' : 'sm:columns-2 lg:columns-3')
   return <div ref={sheetRef} className={'bg-white border-2 border-ink text-[#1a1a1a] shadow-sm overflow-hidden ' + (desktop ? 'w-[1120px]' : '')}>
     <div className={'text-center pt-4 pb-2 border-b-4 border-double border-ink flex items-center justify-center gap-3 ' + (desktop ? 'px-5' : 'px-4 sm:px-5')}>
       {site?.logo ? (
@@ -152,7 +177,14 @@ function BroadsheetCard({
           {captionSub && <figcaption className="text-xs text-mute mt-1.5">{captionSub}</figcaption>}
         </figure>}
         {byline && <div className="mb-3"><span className="inline-block font-bold text-sm text-[#111] border-b border-ink pb-0.5">{byline}</span></div>}
-        {cleanBody && <div className={'prose-bn news-cols !text-[0.98rem] !leading-[1.85] text-justify gap-7 ' + (desktop ? 'columns-3' : 'sm:columns-2 lg:columns-3')} dangerouslySetInnerHTML={{ __html: cleanBody }} />}
+        {!!segments.length && <div>
+          {segments.map((seg, i) => (
+            <Fragment key={i}>
+              {seg && <div className={colCls} dangerouslySetInnerHTML={{ __html: renderRichText(seg) }} />}
+              {i < segments.length - 1 && <InlineAdBanner offset={i} staticMode={desktop} />}
+            </Fragment>
+          ))}
+        </div>}
       </div>
     </div>
 
@@ -170,7 +202,6 @@ function EditorialSheet({
   const sheetRef = useRef<HTMLDivElement>(null)
   const exportRef = useRef<HTMLDivElement>(null)
   const [dl, setDl] = useState<'jpg' | 'pdf' | null>(null)
-  const cleanBody = renderRichText(body)
   const needsOffscreen = dl !== null && typeof window !== 'undefined' && window.innerWidth < 1024
 
   useEffect(() => {
@@ -207,7 +238,7 @@ function EditorialSheet({
     return () => { cancelled = true }
   }, [dl])
 
-  const cardProps = { badge, dateText, headline, subtitle, quote, byline, cleanBody, image, captionTitle, captionSub, captionMeta, footerLabel }
+  const cardProps = { badge, dateText, headline, subtitle, quote, byline, rawBody: body || '', image, captionTitle, captionSub, captionMeta, footerLabel }
   return <article className="py-6">
     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
       <nav className="text-sm text-mute">{breadcrumb}</nav>

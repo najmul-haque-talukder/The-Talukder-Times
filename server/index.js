@@ -46,10 +46,22 @@ const mOut = d => ({ ...out(d), memory_gallery: gal(d.gallery).slice(0, 1) })
 const clampPos = v => Math.max(0, Math.min(100, Number.isFinite(Number(v)) ? Math.round(Number(v)) : 50))
 const cleanAds = arr => Array.isArray(arr) ? arr.filter(x => x && typeof x.image === 'string' && x.image.trim()).map(x => ({ image: x.image.trim(), link: typeof x.link === 'string' ? x.link.trim() : '', pos: clampPos(x.pos) })) : []
 const siteOut = d => {
-    if (!d) return { subheading: '', logo: '', logo_mode: 'beside', ad_image: '', ad_link: '', ads: [] }
+    if (!d) return { subheading: '', logo: '', logo_mode: 'beside', favicon: '', ad_image: '', ad_link: '', ads: [], inline_ads: [], auto_inline_ad: false }
     const ads = cleanAds(d.ads)
     if (!ads.length && d.ad_image) ads.push({ image: d.ad_image, link: d.ad_link || '', pos: 50 })
-    return { id: String(d._id), subheading: d.subheading || '', logo: d.logo || '', logo_mode: d.logo_mode || 'beside', ad_image: ads[0]?.image || '', ad_link: ads[0]?.link || '', ads }
+    const inline_ads = cleanAds(d.inline_ads)
+    return {
+        id: String(d._id),
+        subheading: d.subheading || '',
+        logo: d.logo || '',
+        logo_mode: d.logo_mode || 'beside',
+        favicon: d.favicon || '',
+        ad_image: ads[0]?.image || '',
+        ad_link: ads[0]?.link || '',
+        ads,
+        inline_ads,
+        auto_inline_ad: Boolean(d.auto_inline_ad)
+    }
 }
 const wrap = f => (a, b, c) => f(a, b, c).catch(c)
 const lim = (r, d) => Math.max(1, Math.min(parseInt(Q(r, 'limit')) || d, 200))
@@ -74,13 +86,14 @@ api.use((req, res, next) => {
 const J_CARD = 'title slug excerpt cover_image published_at category_id'
 const P_CARD = 'name nickname slug profile_image relationship introduction first_met_date'
 const M_CARD = 'title slug event_date gallery'
+const SITE_FIELDS = 'subheading logo logo_mode favicon ad_image ad_link ads inline_ads auto_inline_ad'
 api.get('/site', wrap(async (req, res) => {
-    const d = await About.findOne().select('subheading logo logo_mode ad_image ad_link ads').lean()
+    const d = await About.findOne().select(SITE_FIELDS).lean()
     res.json(siteOut(d))
 }))
 api.get('/home', wrap(async (req, res) => {
     const [siteDoc, cm, jRows, pRows, mRows] = await Promise.all([
-        About.findOne().select('subheading logo logo_mode ad_image ad_link ads').lean(),
+        About.findOne().select(SITE_FIELDS).lean(),
         cmap(),
         Journal.find(PJ).select(J_CARD).sort('-published_at').limit(9).lean(),
         Person.find(PV).select(P_CARD).sort('-created_at').limit(4).lean(),
@@ -156,21 +169,25 @@ api.get('/admin/stats', wrap(async (req, res) => {
 api.get('/admin/recent', wrap(async (q, r) => r.json((await Journal.find().select('title updated_at').sort('-updated_at').limit(5).lean()).map(out))))
 api.put('/admin/about', wrap(async (req, res) => {
     const u = {}
-    for (const k of ['name', 'tagline', 'photo', 'location', 'email', 'bio', 'subheading', 'logo', 'logo_mode', 'ad_image', 'ad_link']) {
+    for (const k of ['name', 'tagline', 'photo', 'location', 'email', 'bio', 'subheading', 'logo', 'logo_mode', 'favicon', 'ad_image', 'ad_link']) {
         if (req.body && k in req.body) u[k] = req.body[k]
     }
+    if (req.body && 'auto_inline_ad' in req.body) u.auto_inline_ad = Boolean(req.body.auto_inline_ad)
     if (req.body && 'ads' in req.body) {
         const ads = cleanAds(req.body.ads)
         u.ads = ads
         u.ad_image = ads[0]?.image || ''
         u.ad_link = ads[0]?.link || ''
     }
+    if (req.body && 'inline_ads' in req.body) {
+        u.inline_ads = cleanAds(req.body.inline_ads)
+    }
     const d = await About.findOneAndUpdate({}, { $set: u }, { upsert: true, new: true }).lean()
     res.json({ ...out(d), ...siteOut(d) })
 }))
 const upl = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 4 * 1024 * 1024 }, fileFilter: (q, f, cb) => cb(null, /^image\/(jpeg|png|webp|gif)$/.test(f.mimetype))
+    limits: { fileSize: 4 * 1024 * 1024 }, fileFilter: (q, f, cb) => cb(null, /^image\/(jpeg|png|webp|gif|x-icon|vnd\.microsoft\.icon)$/.test(f.mimetype))
 })
 api.post('/admin/upload', upl.single('file'), wrap(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'শুধু ছবি (সর্বোচ্চ ৪ MB) আপলোড করা যাবে' })
