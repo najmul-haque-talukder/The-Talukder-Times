@@ -76,19 +76,22 @@ body {
 
 .news-cols figure {
     break-inside: avoid;
-    margin: .85rem 0
+    display: block;
+    width: 100%;
+    white-space: normal;
+    margin: .9rem 0
 }
 
 .news-cols figure img,
 .news-cols img {
     max-width: 100%;
-    width: auto;
-    max-height: 210px;
+    width: 100%;
+    max-height: 420px;
     height: auto;
     display: block;
     break-inside: avoid;
-    margin: .25rem auto;
-    object-fit: cover
+    margin: .35rem auto;
+    object-fit: contain
 }
 
 @media (min-width: 640px) {
@@ -100,10 +103,12 @@ body {
 }
 
 .news-cols figcaption {
-    font-size: .78rem;
+    white-space: normal;
+    text-align: center;
+    font-size: .82rem;
     color: #555;
-    margin-top: .3rem;
-    line-height: 1.4
+    margin-top: .35rem;
+    line-height: 1.45
 }
 
 .prose-feature p+p {

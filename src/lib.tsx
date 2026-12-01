@@ -81,6 +81,8 @@ export function renderRichText(raw?: string | null) {
         .replace(/__(.+?)__/g, '<u>$1</u>')
         .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
     s = s.replace(/\u0000T(\d+)\u0000/g, (_, i) => tags[Number(i)])
+        .replace(/\n+(<(?:figure|h[1-4]|img\b))/gi, '\n$1')
+        .replace(/(<\/(?:figure|h[1-4])>|<img\b[^>]*>)\n+/gi, '$1\n')
     return DOMPurify.sanitize(s)
 }
 export function useQ(f: () => any, d: any[], key?: string) {

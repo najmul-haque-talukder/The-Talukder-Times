@@ -11,9 +11,9 @@ const readSiteCache = () => {
   const c = peekCache('/site'); if (c) return c
   try { const raw = localStorage.getItem('tt_site'); return raw ? JSON.parse(raw) : undefined } catch { return undefined }
 }
-export const normalizeAds = (site: any): { image: string; link?: string }[] => {
+export const normalizeAds = (site: any): { image: string; link?: string; pos?: number }[] => {
   if (Array.isArray(site?.ads) && site.ads.length) return site.ads.filter((x: any) => x?.image)
-  return site?.ad_image ? [{ image: site.ad_image, link: site.ad_link || '' }] : []
+  return site?.ad_image ? [{ image: site.ad_image, link: site.ad_link || '', pos: 50 }] : []
 }
 
 function AdBanner({ site }: { site: any }) {
@@ -65,6 +65,7 @@ function AdBanner({ site }: { site: any }) {
             decoding="async"
             onLoad={() => setLoaded(prev => (prev[ad.image] ? prev : { ...prev, [ad.image]: true }))}
             onError={() => setLoaded(prev => (prev[ad.image] ? prev : { ...prev, [ad.image]: true }))}
+            style={{ objectPosition: `50% ${typeof ad.pos === 'number' ? ad.pos : 50}%` }}
             className="w-full h-full object-cover"
           />
         )

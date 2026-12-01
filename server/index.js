@@ -43,11 +43,12 @@ const cmap = async () => {
 }
 const jOut = (d, cm) => ({ ...out(d), category_id: d.category_id ? String(d.category_id) : null, categories: d.category_id && cm[String(d.category_id)] ? { name: cm[String(d.category_id)] } : null })
 const mOut = d => ({ ...out(d), memory_gallery: gal(d.gallery).slice(0, 1) })
-const cleanAds = arr => Array.isArray(arr) ? arr.filter(x => x && typeof x.image === 'string' && x.image.trim()).map(x => ({ image: x.image.trim(), link: typeof x.link === 'string' ? x.link.trim() : '' })) : []
+const clampPos = v => Math.max(0, Math.min(100, Number.isFinite(Number(v)) ? Math.round(Number(v)) : 50))
+const cleanAds = arr => Array.isArray(arr) ? arr.filter(x => x && typeof x.image === 'string' && x.image.trim()).map(x => ({ image: x.image.trim(), link: typeof x.link === 'string' ? x.link.trim() : '', pos: clampPos(x.pos) })) : []
 const siteOut = d => {
     if (!d) return { subheading: '', logo: '', logo_mode: 'beside', ad_image: '', ad_link: '', ads: [] }
     const ads = cleanAds(d.ads)
-    if (!ads.length && d.ad_image) ads.push({ image: d.ad_image, link: d.ad_link || '' })
+    if (!ads.length && d.ad_image) ads.push({ image: d.ad_image, link: d.ad_link || '', pos: 50 })
     return { id: String(d._id), subheading: d.subheading || '', logo: d.logo || '', logo_mode: d.logo_mode || 'beside', ad_image: ads[0]?.image || '', ad_link: ads[0]?.link || '', ads }
 }
 const wrap = f => (a, b, c) => f(a, b, c).catch(c)

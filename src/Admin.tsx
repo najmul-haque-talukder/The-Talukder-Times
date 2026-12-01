@@ -139,23 +139,60 @@ function AboutEditor() {
     <div className="flex gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/about" target="_blank"><Fi n="eye" />পাতা দেখুন</Link></div></form>
 }
 
+function AdPositionPreview({ image, pos, onChange }: { image: string; pos: number; onChange: (p: number) => void }) {
+  const drag = useRef<{ y: number; p: number } | null>(null)
+  const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)))
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { y: e.clientY, p: pos }
+  }
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return
+    const dy = e.clientY - drag.current.y
+    onChange(clamp(drag.current.p - dy * 0.7))
+  }
+  const onUp = () => { drag.current = null }
+  return <div className="space-y-2">
+    <div
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      title="উপর-নিচ টেনে ছবি সেট করুন"
+      className="relative border border-line bg-white overflow-hidden h-[64px] sm:h-[84px] md:h-[96px] max-w-[500px] select-none touch-none cursor-ns-resize"
+    >
+      <img src={image} alt="বিজ্ঞাপন প্রিভিউ" draggable={false} style={{ objectPosition: `50% ${pos}%` }} className="w-full h-full object-cover pointer-events-none" />
+      <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5 pointer-events-none">উপর-নিচ টেনে সেট করুন ({pos.toLocaleString('bn-BD')}%)</span>
+    </div>
+    <div className="flex flex-wrap items-center gap-2 max-w-[500px] text-xs">
+      <button type="button" onClick={() => onChange(clamp(pos - 10))} className="px-2 py-1 border border-line bg-white hover:border-red inline-flex items-center gap-0.5" title="আরও উপর"><Fi n="angle-small-up" />উপর</button>
+      <input type="range" min={0} max={100} value={pos} onChange={e => onChange(Number(e.target.value))} aria-label="ছবির উপর-নিচ পজিশন" className="flex-1 min-w-[120px] accent-red" />
+      <button type="button" onClick={() => onChange(clamp(pos + 10))} className="px-2 py-1 border border-line bg-white hover:border-red inline-flex items-center gap-0.5" title="আরও নিচ"><Fi n="angle-small-down" />নিচ</button>
+      <button type="button" onClick={() => onChange(0)} className={'px-2 py-1 border ' + (pos === 0 ? 'border-red text-red bg-white' : 'border-line bg-white')}>শীর্ষ</button>
+      <button type="button" onClick={() => onChange(50)} className={'px-2 py-1 border ' + (pos === 50 ? 'border-red text-red bg-white' : 'border-line bg-white')}>মাঝে</button>
+      <button type="button" onClick={() => onChange(100)} className={'px-2 py-1 border ' + (pos === 100 ? 'border-red text-red bg-white' : 'border-line bg-white')}>নিচে</button>
+    </div>
+  </div>
+}
+
 function AdEditor() {
   const [f, setF] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     api('/about').then(d => {
       const x = d || {}
-      const ads = Array.isArray(x.ads) && x.ads.length ? x.ads : (x.ad_image ? [{ image: x.ad_image, link: x.ad_link || '' }] : [])
+      const raw = Array.isArray(x.ads) && x.ads.length ? x.ads : (x.ad_image ? [{ image: x.ad_image, link: x.ad_link || '', pos: 50 }] : [])
+      const ads = raw.map((a: any) => ({ image: a.image || '', link: a.link || '', pos: typeof a.pos === 'number' ? a.pos : 50 }))
       setF({ ...x, logo_mode: x.logo_mode || 'beside', ads })
     }).catch(() => setF({ logo_mode: 'beside', ads: [] }))
   }, [])
   if (!f) return <p>লোড হচ্ছে…</p>
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
-  const ads: { image: string; link: string }[] = f.ads || []
+  const ads: { image: string; link: string; pos: number }[] = f.ads || []
   const setAd = (i: number, patch: any) => set('ads', ads.map((a, j) => j === i ? { ...a, ...patch } : a))
   const moveAd = (i: number, dir: number) => {
     const j = i + dir; if (j < 0 || j >= ads.length) return
-    const next = [...ads]; [next[i], next[j]] = [next[j], next[i]]; set('ads', next)
+    const next = [...ads];[next[i], next[j]] = [next[j], next[i]]; set('ads', next)
   }
   const delAd = (i: number) => set('ads', ads.filter((_, j) => j !== i))
 
@@ -169,7 +206,7 @@ function AdEditor() {
   const uplAdOne = async (el: HTMLInputElement, i: number) => {
     const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
     setBusy(true)
-    try { setAd(i, { image: await up(fs[0], { max: 1000, quality: 0.85 }) }); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে') }
+    try { setAd(i, { image: await up(fs[0], { max: 1000, quality: 0.85 }) }); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে — নিচে উপর-নিচ সেট করুন') }
     catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
     finally { setBusy(false) }
   }
@@ -178,14 +215,14 @@ function AdEditor() {
     setBusy(true)
     try {
       const urls = await Promise.all(fs.map(file => up(file, { max: 1000, quality: 0.85 })))
-      set('ads', [...ads, ...urls.map(image => ({ image, link: '' }))])
+      set('ads', [...ads, ...urls.map(image => ({ image, link: '', pos: 50 }))])
       toast(`${urls.length.toLocaleString('bn-BD')}টি বিজ্ঞাপন যোগ হয়েছে`)
     } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
     finally { setBusy(false) }
   }
   const save = async (e: any) => {
     e.preventDefault()
-    const clean = ads.filter(a => a.image?.trim()).map(a => ({ image: a.image.trim(), link: (a.link || '').trim() }))
+    const clean = ads.filter(a => a.image?.trim()).map(a => ({ image: a.image.trim(), link: (a.link || '').trim(), pos: typeof a.pos === 'number' ? a.pos : 50 }))
     const body = { subheading: f.subheading || '', logo: f.logo || '', logo_mode: f.logo_mode || 'beside', ads: clean }
     try {
       const saved = await api('/admin/about', { method: 'PUT', body })
@@ -222,18 +259,18 @@ function AdEditor() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-bold text-lg">বিজ্ঞাপন স্লাইডার (৩-৪টি বা তার বেশি — Fade In-Out)</h3>
-          <p className="text-xs text-mute">প্রস্তাবিত মাপ ~৫০০×৯৬। একাধিক বিজ্ঞাপন যোগ করলে প্রতি ৪.৫ সেকেন্ড পরপর Fade In-Out হয়ে একটির পর একটি দেখাবে।</p>
+          <p className="text-xs text-mute">প্রস্তাবিত মাপ ~৫০০×৯৬। ছবি আপলোডের পর প্রিভিউ বক্সে টেনে বা স্লাইডার দিয়ে উপর-নিচ অবস্থান ঠিক করুন।</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <label className="btn text-sm inline-flex items-center gap-1.5 cursor-pointer"><Fi n="plus" />{busy ? 'আপলোড হচ্ছে…' : 'একসাথে একাধিক ছবি যোগ'}<input type="file" multiple accept="image/*" disabled={busy} className="hidden" onChange={e => uplAdsMany(e.target)} /></label>
-          <button type="button" className="btn2 text-sm inline-flex items-center gap-1.5" onClick={() => set('ads', [...ads, { image: '', link: '' }])}><Fi n="plus" />খালি স্লট</button>
+          <button type="button" className="btn2 text-sm inline-flex items-center gap-1.5" onClick={() => set('ads', [...ads, { image: '', link: '', pos: 50 }])}><Fi n="plus" />খালি স্লট</button>
         </div>
       </div>
 
       {!ads.length && <p className="text-sm text-mute py-4 text-center border border-dashed border-line">এখনো কোনো বিজ্ঞাপন যোগ করা হয়নি। উপরের বাটন থেকে ৩-৪টি বা তার বেশি ছবি যোগ করুন।</p>}
 
       <div className="space-y-3">
-        {ads.map((ad, i) => <div key={i} className="border border-line p-3 bg-off/40 space-y-2">
+        {ads.map((ad, i) => <div key={i} className="border border-line p-3 bg-off/40 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-sm">বিজ্ঞাপন #{(i + 1).toLocaleString('bn-BD')}</span>
             <span className="flex items-center gap-2 text-sm">
@@ -243,7 +280,7 @@ function AdEditor() {
             </span>
           </div>
           <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-xs" onChange={e => uplAdOne(e.target, i)} />
-          {ad.image && <div className="border border-line bg-white p-1.5 max-w-[500px]"><img src={ad.image} alt={`বিজ্ঞাপন ${i + 1}`} className="w-full h-24 object-cover" /></div>}
+          {ad.image && <AdPositionPreview image={ad.image} pos={ad.pos ?? 50} onChange={pos => setAd(i, { pos })} />}
           <input className="inp text-sm" type="url" value={ad.link || ''} onChange={e => setAd(i, { link: e.target.value })} placeholder="বিজ্ঞাপনের লিংক (ঐচ্ছিক — https://example.com)" />
         </div>)}
       </div>
