@@ -195,6 +195,27 @@ function BroadsheetCard({
   </div>
 }
 
+const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, b64] = dataUrl.split(',')
+  const mime = head.match(/:(.*?);/)?.[1] || 'image/jpeg'
+  const bin = atob(b64)
+  const arr = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+  return new Blob([arr], { type: mime })
+}
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 15000)
+}
+
 function EditorialSheet({
   breadcrumb, badge, dateText, headline, subtitle, quote, byline, body, image,
   captionTitle, captionSub, captionMeta, fileSlug, footerLabel, children
@@ -220,19 +241,30 @@ function EditorialSheet({
           if (im.decode) await im.decode().catch(() => { })
         }))
         if (cancelled) return
-        const w = el.offsetWidth, h = el.offsetHeight
+        const w = Math.max(1, el.offsetWidth), h = Math.max(1, el.offsetHeight)
+        const pixelRatio = Math.max(1, Math.min(2, Math.sqrt(10_000_000 / (w * h))))
         const [{ toJpeg }, { jsPDF }] = await Promise.all([import('html-to-image'), import('jspdf')])
-        const dataUrl = await toJpeg(el, { pixelRatio: 2, quality: 0.95, backgroundColor: '#ffffff', width: w, height: h })
-        const base = fileSlug || 'the-talukder-times'
+        const opts = { pixelRatio, quality: 0.9, backgroundColor: '#ffffff', width: w, height: h, imagePlaceholder: BLANK_IMG }
+        let dataUrl = ''
+        try {
+          dataUrl = await toJpeg(el, opts)
+        } catch {
+          dataUrl = await toJpeg(el, { ...opts, skipFonts: true })
+        }
+        if (!dataUrl || dataUrl === 'data:,') throw new Error('empty')
+        const base = (fileSlug || 'the-talukder-times').replace(/[\\/:*?"<>|]/g, '-')
         if (dl === 'jpg') {
-          const a = document.createElement('a'); a.href = dataUrl; a.download = base + '.jpg'; a.click()
+          triggerBlobDownload(dataUrlToBlob(dataUrl), base + '.jpg')
         } else {
           const pdf = new jsPDF({ orientation: w > h ? 'landscape' : 'portrait', unit: 'pt', format: [w, h] })
           pdf.addImage(dataUrl, 'JPEG', 0, 0, w, h)
-          pdf.save(base + '.pdf')
+          triggerBlobDownload(pdf.output('blob'), base + '.pdf')
         }
         toast(dl === 'jpg' ? 'JPG ডাউনলোড শুরু হয়েছে' : 'PDF ডাউনলোড শুরু হয়েছে')
-      } catch { toast('ডাউনলোড তৈরি করা যায়নি') } finally { if (!cancelled) setDl(null) }
+      } catch (err) {
+        console.error('Export failed:', err)
+        toast('ডাউনলোড তৈরি করা যায়নি')
+      } finally { if (!cancelled) setDl(null) }
     }
     run()
     return () => { cancelled = true }
