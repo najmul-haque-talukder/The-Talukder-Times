@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import DOMPurify from 'dompurify'
-import { api, useQ, slugify, up, toast, dt, Fi, renderRichText } from './lib'
+import { api, useQ, slugify, up, toast, dt, Fi, renderRichText, clearPubCache, primeCache } from './lib'
 const VIS: any = [['public', 'সর্বজনীন'], ['private', 'ব্যক্তিগত']], ST: any = [['draft', 'খসড়া'], ['published', 'প্রকাশিত']]
 const REL = ['বন্ধু', 'সহপাঠী', 'সহকর্মী', 'শিক্ষক', 'পরিচিত', 'আত্মীয়', 'অন্যান্য'].map(x => [x, x])
 const C: any = {
@@ -45,7 +44,7 @@ export function Admin() {
   if (st === 'load') return <p className="p-10">লোড হচ্ছে…</p>
   const out = async () => { localStorage.removeItem('tk'); go('/admin/login') }
   if (st === 'no') return <div className="p-10 text-center"><p className="mb-3">আপনার এই প্যানেলে প্রবেশের অনুমতি নেই।</p><button className="btn" onClick={out}>বের হোন</button></div>
-  const tabs = [['home', 'সারসংক্ষেপ', 'apps'], ['journal_entries', 'দিনলিপি', 'book-open-cover'], ['people', 'মানুষ', 'users'], ['memories', 'স্মৃতি', 'picture'], ['cats', 'বিভাগ', 'folder'], ['about', 'আমার সম্পর্কে', 'info'], ['ad', 'বিজ্ঞাপন', 'megaphone']]
+  const tabs = [['home', 'সারসংক্ষেপ', 'apps'], ['journal_entries', 'দিনলিপি', 'book-open-cover'], ['people', 'মানুষ', 'users'], ['memories', 'স্মৃতি', 'picture'], ['cats', 'বিভাগ', 'folder'], ['about', 'আমার সম্পর্কে', 'info'], ['ad', 'লোগো ও বিজ্ঞাপন', 'megaphone']]
   return <div className="max-w-6xl mx-auto px-4 py-4"><div className="flex flex-wrap justify-between items-center gap-3 border-b-2 border-ink pb-3 mb-4"><h1 className="text-2xl sm:text-3xl font-bold text-red">প্রশাসনিক প্যানেল</h1>
     <span className="flex flex-wrap gap-2 sm:gap-3"><Link className="btn2 text-sm inline-flex items-center gap-1.5" to="/"><Fi n="globe" />সাইট দেখুন</Link><button className="btn2 text-sm inline-flex items-center gap-1.5" onClick={out}><Fi n="sign-out-alt" />বের হোন</button></span></div>
     <div className="flex gap-1.5 sm:gap-2 flex-wrap mb-6">{tabs.map(([k, l, ic]) => <button key={k} onClick={() => setTab(k)} className={'px-2.5 sm:px-3 py-1.5 sm:py-1 text-sm sm:text-base border inline-flex items-center gap-1.5 ' + (tab === k ? 'bg-red text-white border-red' : 'border-line')}><Fi n={ic} />{l}</button>)}</div>
@@ -142,21 +141,116 @@ function AboutEditor() {
 
 function AdEditor() {
   const [f, setF] = useState<any>(null)
-  useEffect(() => { api('/about').then(d => setF(d || {})).catch(() => setF({})) }, [])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api('/about').then(d => {
+      const x = d || {}
+      const ads = Array.isArray(x.ads) && x.ads.length ? x.ads : (x.ad_image ? [{ image: x.ad_image, link: x.ad_link || '' }] : [])
+      setF({ ...x, logo_mode: x.logo_mode || 'beside', ads })
+    }).catch(() => setF({ logo_mode: 'beside', ads: [] }))
+  }, [])
   if (!f) return <p>লোড হচ্ছে…</p>
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
-  const upl = async (el: HTMLInputElement) => { const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return; try { set('ad_image', await up(fs[0])); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
-  const save = async (e: any) => { e.preventDefault(); const body = { subheading: f.subheading || '', ad_image: f.ad_image || '', ad_link: f.ad_link || '' }; try { await api('/admin/about', { method: 'PUT', body }); try { localStorage.setItem('tt_site', JSON.stringify(body)) } catch { }; window.dispatchEvent(new Event('site-updated')); toast('হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে') } catch (er: any) { toast('ত্রুটি: ' + er.message) } }
-  return <form onSubmit={save} className="max-w-3xl space-y-4"><h2 className="text-2xl font-bold">হেডার উপ-শিরোনাম ও বিজ্ঞাপন</h2>
-    <p className="text-sm text-mute">“দ্য তালুকদার টাইমস” শিরোনামের নিচে বাম পাশে উপ-শিরোনাম এবং ডান পাশে বিজ্ঞাপনের ছবি দেখাবে।</p>
-    <label className="block"><span className="text-mute text-sm">সাইটের উপ-শিরোনাম (বাম পাশে দেখাবে)</span><input className="inp" value={f.subheading || ''} onChange={e => set('subheading', e.target.value)} placeholder="আমার জীবন, আমার গল্প, আমার স্মৃতি" /></label>
-    <div><span className="text-mute text-sm block mb-1">বিজ্ঞাপনের ছবি (ডান পাশে ব্যানার, প্রস্তাবিত মাপ ~৫০০×৯৬)</span>
-      <input type="file" accept="image/*" className="block w-full max-w-full text-sm" onChange={e => upl(e.target)} />
-      {f.ad_image && <div className="mt-3 space-y-2"><div className="border border-line bg-off p-2 max-w-[500px]"><img src={f.ad_image} alt="বিজ্ঞাপন প্রিভিউ" className="w-full h-24 object-cover" /></div>
-        <button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('ad_image', '')}><Fi n="trash" />বিজ্ঞাপনের ছবি সরান</button></div>}
+  const ads: { image: string; link: string }[] = f.ads || []
+  const setAd = (i: number, patch: any) => set('ads', ads.map((a, j) => j === i ? { ...a, ...patch } : a))
+  const moveAd = (i: number, dir: number) => {
+    const j = i + dir; if (j < 0 || j >= ads.length) return
+    const next = [...ads]; [next[i], next[j]] = [next[j], next[i]]; set('ads', next)
+  }
+  const delAd = (i: number) => set('ads', ads.filter((_, j) => j !== i))
+
+  const uplLogo = async (el: HTMLInputElement) => {
+    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
+    setBusy(true)
+    try { set('logo', await up(fs[0], { max: 600, quality: 0.9 })); toast('লোগো আপলোড হয়েছে') }
+    catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
+    finally { setBusy(false) }
+  }
+  const uplAdOne = async (el: HTMLInputElement, i: number) => {
+    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
+    setBusy(true)
+    try { setAd(i, { image: await up(fs[0], { max: 1000, quality: 0.85 }) }); toast('বিজ্ঞাপনের ছবি আপলোড হয়েছে') }
+    catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
+    finally { setBusy(false) }
+  }
+  const uplAdsMany = async (el: HTMLInputElement) => {
+    const fs = el.files ? [...el.files] : []; el.value = ''; if (!fs.length) return
+    setBusy(true)
+    try {
+      const urls = await Promise.all(fs.map(file => up(file, { max: 1000, quality: 0.85 })))
+      set('ads', [...ads, ...urls.map(image => ({ image, link: '' }))])
+      toast(`${urls.length.toLocaleString('bn-BD')}টি বিজ্ঞাপন যোগ হয়েছে`)
+    } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) }
+    finally { setBusy(false) }
+  }
+  const save = async (e: any) => {
+    e.preventDefault()
+    const clean = ads.filter(a => a.image?.trim()).map(a => ({ image: a.image.trim(), link: (a.link || '').trim() }))
+    const body = { subheading: f.subheading || '', logo: f.logo || '', logo_mode: f.logo_mode || 'beside', ads: clean }
+    try {
+      const saved = await api('/admin/about', { method: 'PUT', body })
+      clearPubCache()
+      const siteVal = { subheading: saved.subheading || '', logo: saved.logo || '', logo_mode: saved.logo_mode || 'beside', ad_image: saved.ad_image || '', ad_link: saved.ad_link || '', ads: saved.ads || clean }
+      primeCache('/site', siteVal)
+      try { localStorage.setItem('tt_site', JSON.stringify(siteVal)) } catch { }
+      window.dispatchEvent(new Event('site-updated'))
+      toast('লোগো, হেডার ও বিজ্ঞাপন হালনাগাদ হয়েছে')
+    } catch (er: any) { toast('ত্রুটি: ' + er.message) }
+  }
+  return <form onSubmit={save} className="max-w-3xl space-y-6">
+    <div>
+      <h2 className="text-2xl font-bold">সাইটের লোগো, উপ-শিরোনাম ও বিজ্ঞাপন</h2>
+      <p className="text-sm text-mute">লোগো, শিরোনামের নিচের উপ-শিরোনাম এবং ডান পাশে ফ্যাড ইন-আউট বিজ্ঞাপন স্লাইড এখান থেকে নিয়ন্ত্রণ করুন।</p>
     </div>
-    <label className="block"><span className="text-mute text-sm">বিজ্ঞাপনের লিংক (ঐচ্ছিক — ক্লিক করলে খুলবে)</span><input className="inp" type="url" value={f.ad_link || ''} onChange={e => set('ad_link', e.target.value)} placeholder="https://example.com" /></label>
-    <div className="flex gap-3"><button className="btn inline-flex items-center gap-1.5"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/" target="_blank"><Fi n="globe" />সাইট দেখুন</Link></div></form>
+
+    <div className="border border-line p-4 space-y-3 bg-white">
+      <h3 className="font-bold text-lg">সাইটের লোগো</h3>
+      <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-sm" onChange={e => uplLogo(e.target)} />
+      {f.logo && <div className="space-y-3 pt-1">
+        <div className="inline-block border border-line bg-off p-3"><img src={f.logo} alt="লোগো প্রিভিউ" className="h-20 w-auto object-contain" /></div>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode !== 'replace'} onChange={() => set('logo_mode', 'beside')} />শিরোনামের পাশে দেখাবে</label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="logo_mode" checked={f.logo_mode === 'replace'} onChange={() => set('logo_mode', 'replace')} />শুধু লোগো দেখাবে (শিরোনামের বদলে)</label>
+        </div>
+        <button type="button" className="text-red text-sm inline-flex items-center gap-1" onClick={() => set('logo', '')}><Fi n="trash" />লোগো সরান</button>
+      </div>}
+    </div>
+
+    <label className="block"><span className="text-mute text-sm">সাইটের উপ-শিরোনাম (বাম পাশে দেখাবে)</span><input className="inp" value={f.subheading || ''} onChange={e => set('subheading', e.target.value)} placeholder="আমার জীবন, আমার গল্প, আমার স্মৃতি" /></label>
+
+    <div className="border border-line p-4 space-y-4 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-bold text-lg">বিজ্ঞাপন স্লাইডার (৩-৪টি বা তার বেশি — Fade In-Out)</h3>
+          <p className="text-xs text-mute">প্রস্তাবিত মাপ ~৫০০×৯৬। একাধিক বিজ্ঞাপন যোগ করলে প্রতি ৪.৫ সেকেন্ড পরপর Fade In-Out হয়ে একটির পর একটি দেখাবে।</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <label className="btn text-sm inline-flex items-center gap-1.5 cursor-pointer"><Fi n="plus" />{busy ? 'আপলোড হচ্ছে…' : 'একসাথে একাধিক ছবি যোগ'}<input type="file" multiple accept="image/*" disabled={busy} className="hidden" onChange={e => uplAdsMany(e.target)} /></label>
+          <button type="button" className="btn2 text-sm inline-flex items-center gap-1.5" onClick={() => set('ads', [...ads, { image: '', link: '' }])}><Fi n="plus" />খালি স্লট</button>
+        </div>
+      </div>
+
+      {!ads.length && <p className="text-sm text-mute py-4 text-center border border-dashed border-line">এখনো কোনো বিজ্ঞাপন যোগ করা হয়নি। উপরের বাটন থেকে ৩-৪টি বা তার বেশি ছবি যোগ করুন।</p>}
+
+      <div className="space-y-3">
+        {ads.map((ad, i) => <div key={i} className="border border-line p-3 bg-off/40 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-sm">বিজ্ঞাপন #{(i + 1).toLocaleString('bn-BD')}</span>
+            <span className="flex items-center gap-2 text-sm">
+              <button type="button" disabled={i === 0} aria-label="উপরে নিন" onClick={() => moveAd(i, -1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-up" /></button>
+              <button type="button" disabled={i === ads.length - 1} aria-label="নিচে নিন" onClick={() => moveAd(i, 1)} className="p-1 border border-line bg-white disabled:opacity-40"><Fi n="angle-small-down" /></button>
+              <button type="button" onClick={() => delAd(i)} className="text-red inline-flex items-center gap-1 text-xs"><Fi n="trash" />সরান</button>
+            </span>
+          </div>
+          <input type="file" accept="image/*" disabled={busy} className="block w-full max-w-full text-xs" onChange={e => uplAdOne(e.target, i)} />
+          {ad.image && <div className="border border-line bg-white p-1.5 max-w-[500px]"><img src={ad.image} alt={`বিজ্ঞাপন ${i + 1}`} className="w-full h-24 object-cover" /></div>}
+          <input className="inp text-sm" type="url" value={ad.link || ''} onChange={e => setAd(i, { link: e.target.value })} placeholder="বিজ্ঞাপনের লিংক (ঐচ্ছিক — https://example.com)" />
+        </div>)}
+      </div>
+    </div>
+
+    <div className="flex gap-3"><button disabled={busy} className="btn inline-flex items-center gap-1.5 disabled:opacity-60"><Fi n="check" />সংরক্ষণ করুন</button><Link className="btn2 inline-flex items-center gap-1.5" to="/" target="_blank"><Fi n="globe" />সাইট দেখুন</Link></div>
+  </form>
 }
 
 function Manager({ t }: { t: string }) {
@@ -166,7 +260,7 @@ function Manager({ t }: { t: string }) {
   useEffect(() => { load() }, [])
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }))
   const edit = async (r: any) => { try { let x: any = { ...r, _p: [], _g: [] }; if (r.id) x = await api(`/admin/${t}/${r.id}`); setF(x) } catch (e: any) { toast('ত্রুটি: ' + e.message) } }
-  const upl = async (el: HTMLInputElement, fn: (u: string[]) => void) => { const files = el.files ? [...el.files] : []; el.value = ''; if (!files.length) return; try { fn(await Promise.all(files.map(up))); toast('ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
+  const upl = async (el: HTMLInputElement, fn: (u: string[]) => void) => { const files = el.files ? [...el.files] : []; el.value = ''; if (!files.length) return; try { fn(await Promise.all(files.map(file => up(file)))); toast('ছবি আপলোড হয়েছে') } catch (e: any) { toast('আপলোড ব্যর্থ: ' + e.message) } }
   const save = async (e: any) => {
     e.preventDefault(); const { _p, _g, categories, ...row } = f
     c.f.forEach((d: any) => { if ((d.t === 'date' || d.k === 'category_id') && !row[d.k]) row[d.k] = null })

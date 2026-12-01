@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import { api, useQ, dt, L, cl, Fi, toast, renderRichText } from './lib'
+import { api, useQ, dt, L, cl, Fi, toast, renderRichText, prefetch, primeCache, peekCache } from './lib'
 const REL = ['বন্ধু', 'সহপাঠী', 'সহকর্মী', 'শিক্ষক', 'পরিচিত', 'আত্মীয়', 'অন্যান্য']
 function FadeImg({ s, c = '', alt = '', eager = false }: any) {
   const [ok, setOk] = useState(false)
@@ -8,28 +8,41 @@ function FadeImg({ s, c = '', alt = '', eager = false }: any) {
   useEffect(() => { setOk(Boolean(ref.current?.complete && ref.current?.naturalWidth > 0)) }, [s])
   return <div className={'relative overflow-hidden ' + c}>
     {!ok && <div className="shimmer absolute inset-0" />}
-    <img ref={ref} src={s} loading={eager ? 'eager' : 'lazy'} decoding="async" alt={alt} onLoad={() => setOk(true)} onError={() => setOk(true)} className={'w-full h-full object-cover object-center transition-opacity duration-300 ' + (ok ? 'opacity-100' : 'opacity-0')} />
+    <img ref={ref} src={s} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" alt={alt} onLoad={() => setOk(true)} onError={() => setOk(true)} className={'w-full h-full object-cover object-center transition-opacity duration-300 ' + (ok ? 'opacity-100' : 'opacity-0')} />
   </div>
 }
-const Img = ({ s, c = '', alt = '' }: any) => s ? <FadeImg s={s} c={c} alt={alt} /> : <div className={'bg-off border border-line grid place-items-center text-mute ' + c}><span className="flex flex-col items-center gap-1"><Fi n="picture" c="text-2xl" /><span>ছবি নেই</span></span></div>
+const Img = ({ s, c = '', alt = '', eager = false }: any) => s ? <FadeImg s={s} c={c} alt={alt} eager={eager} /> : <div className={'bg-off border border-line grid place-items-center text-mute ' + c}><span className="flex flex-col items-center gap-1"><Fi n="picture" c="text-2xl" /><span>ছবি নেই</span></span></div>
 const Sk = () => <div className="space-y-4 py-8"><div className="shimmer h-7 w-2/3" /><div className="shimmer h-52 w-full" /><div className="grid grid-cols-3 gap-4"><div className="shimmer h-4" /><div className="shimmer h-4" /><div className="shimmer h-4" /></div></div>
 const Empty = ({ m }: any) => <p className="py-16 text-center text-mute">{m}</p>
 const H = ({ t, to }: any) => <div className="flex items-end justify-between border-t-2 border-ink mt-10 mb-4 pt-2"><h2 className="text-2xl font-bold border-b-2 border-red">{t}</h2>{to && <Link to={to} className="text-red text-sm inline-flex items-center gap-0.5">সব দেখুন<Fi n="angle-small-right" /></Link>}</div>
-const JCard = ({ e, big, noImg }: any) => <Link to={L('/dinolipi', e.slug)} className="block group">{!noImg && <div className="overflow-hidden"><Img s={e.cover_image} alt={e.title} c={big ? 'h-48 sm:h-auto sm:aspect-[16/9]' : 'h-40 sm:h-auto sm:aspect-[16/10]'} /></div>}
+const JCard = ({ e, big, noImg }: any) => <Link to={L('/dinolipi', e.slug)} onMouseEnter={() => prefetch('/journal/' + encodeURIComponent(e.slug))} onFocus={() => prefetch('/journal/' + encodeURIComponent(e.slug))} className="block group">{!noImg && <div className="overflow-hidden"><Img s={e.cover_image} alt={e.title} eager={big} c={big ? 'h-48 sm:h-auto sm:aspect-[16/9]' : 'h-40 sm:h-auto sm:aspect-[16/10]'} /></div>}
   <p className={'text-red text-sm ' + (noImg ? '' : 'mt-2')}>{e.categories?.name || 'দিনলিপি'} <span className="text-mute">• {dt(e.published_at)}</span></p>
   <h3 className={'font-bold group-hover:text-red ' + (big ? 'text-2xl sm:text-3xl md:text-4xl leading-tight' : 'text-xl')}>{e.title}</h3><p className="text-mute line-clamp-3">{e.excerpt}</p></Link>
-const PCard = ({ p }: any) => <Link to={L('/manush', p.slug)} className="block group"><div className="h-52 sm:h-auto sm:aspect-[4/5] overflow-hidden">{p.profile_image ? <img src={p.profile_image} loading="lazy" alt={p.name} className={'w-full h-full ' + (/\.png(\?|$)/i.test(p.profile_image) ? 'object-contain object-bottom' : 'object-cover object-top')} /> : <Img s={null} c="h-full" />}</div>
+const PCard = ({ p }: any) => <Link to={L('/manush', p.slug)} onMouseEnter={() => prefetch('/people/' + encodeURIComponent(p.slug))} onFocus={() => prefetch('/people/' + encodeURIComponent(p.slug))} className="block group"><div className="h-52 sm:h-auto sm:aspect-[4/5] overflow-hidden">{p.profile_image ? <img src={p.profile_image} loading="lazy" decoding="async" alt={p.name} className={'w-full h-full ' + (/\.png(\?|$)/i.test(p.profile_image) ? 'object-contain object-bottom' : 'object-cover object-top')} /> : <Img s={null} c="h-full" />}</div>
   <h3 className="font-bold text-lg mt-2 group-hover:text-red">{p.name}</h3><p className="text-red text-sm">{p.relationship}{p.first_met_date && <span className="text-mute"> • {dt(p.first_met_date)}</span>}</p><p className="text-mute text-sm line-clamp-2">{p.introduction}</p></Link>
-const MCard = ({ m }: any) => <Link to={L('/smriti', m.slug)} className="block group"><div className="overflow-hidden"><Img s={m.memory_gallery?.[0]?.image_url} alt={m.title} c="h-44 sm:h-auto sm:aspect-[4/3]" /></div>
+const MCard = ({ m }: any) => <Link to={L('/smriti', m.slug)} onMouseEnter={() => prefetch('/memories/' + encodeURIComponent(m.slug))} onFocus={() => prefetch('/memories/' + encodeURIComponent(m.slug))} className="block group"><div className="overflow-hidden"><Img s={m.memory_gallery?.[0]?.image_url} alt={m.title} c="h-44 sm:h-auto sm:aspect-[4/3]" /></div>
   <h3 className="font-bold text-lg mt-2 group-hover:text-red">{m.title}</h3><p className="text-mute text-sm">{dt(m.event_date)}</p></Link>
 const Grid = ({ c, children }: any) => <div className={'grid gap-6 grid-cols-1 sm:grid-cols-2 ' + c}>{children}</div>
 
 export function Home() {
-  const j = useQ(() => api('/journal?limit=9'), [], '/journal?limit=9')
-  const p = useQ(() => api('/people?limit=4'), [], '/people?limit=4')
-  const m = useQ(() => api('/memories?limit=4'), [], '/memories?limit=4')
-  if (j === undefined) return <Sk />
-  const [f, ...r] = j || []
+  const home = useQ(() => api('/home').then(d => {
+    if (d) {
+      if (d.site) {
+        primeCache('/site', d.site)
+        try { localStorage.setItem('tt_site', JSON.stringify(d.site)) } catch { }
+        window.dispatchEvent(new Event('site-primed'))
+      }
+      if (d.journal) primeCache('/journal?limit=9', d.journal)
+      if (d.people) primeCache('/people?limit=4', d.people)
+      if (d.memories) primeCache('/memories?limit=4', d.memories)
+    }
+    return d
+  }), [], '/home')
+  if (home === undefined) return <Sk />
+  const j = home?.journal || []
+  const p = home?.people || []
+  const m = home?.memories || []
+  const [f, ...r] = j
   const side = r.slice(0, 4)
   return <div>
     {f ? (side.length ? <section className="grid lg:grid-cols-3 gap-8 py-6"><div className="lg:col-span-2"><JCard e={f} big /></div>
@@ -100,9 +113,18 @@ function BroadsheetCard({
   sheetRef, desktop, badge, dateText, headline, subtitle, quote, byline, cleanBody, image,
   captionTitle, captionSub, captionMeta, footerLabel
 }: any) {
+  const site = peekCache('/site')
   return <div ref={sheetRef} className={'bg-white border-2 border-ink text-[#1a1a1a] shadow-sm overflow-hidden ' + (desktop ? 'w-[1120px]' : '')}>
-    <div className={'text-center pt-4 pb-2 border-b-4 border-double border-ink ' + (desktop ? 'px-5' : 'px-4 sm:px-5')}>
-      <span className={(desktop ? 'text-3xl' : 'text-2xl md:text-3xl') + ' font-bold tracking-wide text-red'}>দ্য তালুকদার টাইমস</span>
+    <div className={'text-center pt-4 pb-2 border-b-4 border-double border-ink flex items-center justify-center gap-3 ' + (desktop ? 'px-5' : 'px-4 sm:px-5')}>
+      {site?.logo ? (
+        site.logo_mode === 'replace' ? (
+          <img src={site.logo} alt="দ্য তালুকদার টাইমস" className={(desktop ? 'h-12' : 'h-10 md:h-12') + ' w-auto object-contain'} />
+        ) : (
+          <><img src={site.logo} alt="" className={(desktop ? 'h-9' : 'h-7 md:h-9') + ' w-auto object-contain'} /><span className={(desktop ? 'text-3xl' : 'text-2xl md:text-3xl') + ' font-bold tracking-wide text-red'}>দ্য তালুকদার টাইমস</span></>
+        )
+      ) : (
+        <span className={(desktop ? 'text-3xl' : 'text-2xl md:text-3xl') + ' font-bold tracking-wide text-red'}>দ্য তালুকদার টাইমস</span>
+      )}
     </div>
     <div className={'border-b border-line bg-off flex flex-wrap items-center justify-between gap-2 ' + (desktop ? 'px-8' : 'px-4 sm:px-5 md:px-8')}>
       <span className={'inline-block bg-red text-white font-bold px-3 py-1 ' + (desktop ? 'text-sm' : 'text-xs md:text-sm')}>{badge}</span>
